@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Auto-detect PHP 8.3+ binary (Hostinger SSH sometimes defaults `php` to an older version)
+# Prefer default `php` first if >= 8.4.1 (matching composer.lock Symfony 8 packages),
+# otherwise fall back to Hostinger's /opt/alt/php84 or php85 binaries.
 PHP_BIN=""
 for candidate in \
-  /opt/alt/php85/usr/bin/php \
+  "$(command -v php 2>/dev/null || true)" \
   /opt/alt/php84/usr/bin/php \
-  /opt/alt/php83/usr/bin/php \
-  "$(command -v php8.5 2>/dev/null || true)" \
+  /opt/alt/php85/usr/bin/php \
   "$(command -v php8.4 2>/dev/null || true)" \
-  "$(command -v php8.3 2>/dev/null || true)" \
-  "$(command -v php 2>/dev/null || true)"; do
+  "$(command -v php8.5 2>/dev/null || true)"; do
   if [ -n "$candidate" ] && [ -x "$candidate" ]; then
     VER="$("$candidate" -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null || echo '0.0')"
-    if "$candidate" -r 'exit(version_compare(PHP_VERSION, "8.3.0", ">=") ? 0 : 1);' 2>/dev/null; then
+    if "$candidate" -r 'exit(version_compare(PHP_VERSION, "8.4.1", ">=") ? 0 : 1);' 2>/dev/null; then
       PHP_BIN="$candidate"
       echo "Using PHP $VER ($PHP_BIN)"
       break
@@ -22,7 +21,7 @@ for candidate in \
 done
 
 if [ -z "$PHP_BIN" ]; then
-  echo "ERROR: PHP 8.3+ not found on this server. Enable PHP 8.3/8.4 in Hostinger hPanel first."
+  echo "ERROR: PHP 8.4+ not found on this server. Enable PHP 8.4 in Hostinger hPanel first."
   exit 1
 fi
 
