@@ -772,7 +772,7 @@ function RunTrackerContent({ runs, stats }: Props) {
             {/* Finish Run Modal (Save + Download Strava-Style PNG Card) */}
             <AnimatePresence>
                 {showFinish && (
-                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+                    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
                         <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
@@ -785,7 +785,7 @@ function RunTrackerContent({ runs, stats }: Props) {
                             animate={{ y: 0 }}
                             exit={{ y: '100%' }}
                             transition={SPRING_SHEET}
-                            className="safe-bottom relative z-10 w-full max-w-md space-y-4 rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
+                            className="safe-bottom relative z-10 max-h-[88dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
                         >
                             <div className="flex items-center justify-between">
                                 <h2 className="text-lg font-bold text-[#FAFAFA]">Finish Run</h2>
@@ -889,7 +889,7 @@ function RunTrackerContent({ runs, stats }: Props) {
             {/* Discard Run Confirmation */}
             <AnimatePresence>
                 {showDiscard && (
-                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+                    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
                         <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
@@ -937,7 +937,7 @@ function RunTrackerContent({ runs, stats }: Props) {
             {/* Route Inspector Modal for Past Runs */}
             <AnimatePresence>
                 {inspectRun && (
-                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+                    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
                         <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}

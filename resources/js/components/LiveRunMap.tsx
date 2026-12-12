@@ -197,7 +197,7 @@ export function LiveRunMap({
 
     return (
         <div
-            className={`relative w-full overflow-hidden rounded-[22px] border border-[#27272A] bg-[#09090B] ${heightClass}`}
+            className={`relative isolate z-0 w-full overflow-hidden rounded-[22px] border border-[#27272A] bg-[#09090B] ${heightClass}`}
         >
             <div ref={containerRef} className="h-full w-full" />
 

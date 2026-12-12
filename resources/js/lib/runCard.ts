@@ -46,12 +46,12 @@ function loadImg(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Exports a 1080x1350 Strava-style Obsidian Monochrome Run Proof Card PNG
+ * Exports a 1080x1920 (9:16 portrait / Story ratio) Obsidian Monochrome Run Proof Card PNG
  * featuring the actual recorded GPS route trace, Apex Arrow Logo A, and run telemetry.
  */
 export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
     const W = 1080;
-    const H = 1350;
+    const H = 1920;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -90,8 +90,8 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
 
     // Top-left Apex Arrow Logo A
     ctx.save();
-    ctx.translate(76, 72);
-    ctx.scale(0.62, 0.62);
+    ctx.translate(76, 92);
+    ctx.scale(0.64, 0.64);
     ctx.fillStyle = '#FAFAFA';
     ctx.beginPath();
     ctx.moveTo(18, 104);
@@ -113,8 +113,8 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
     ctx.restore();
 
     ctx.fillStyle = '#FAFAFA';
-    ctx.font = '700 32px Geist, Inter, system-ui, sans-serif';
-    ctx.fillText('A S C E N D', 162, 122);
+    ctx.font = '700 34px Geist, Inter, system-ui, sans-serif';
+    ctx.fillText('A S C E N D', 166, 144);
 
     ctx.fillStyle = '#A1A1AA';
     ctx.font = '500 22px "Geist Mono", monospace';
@@ -124,11 +124,11 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
             .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
             .toUpperCase()}`,
         W - 80,
-        118
+        140
     );
     ctx.textAlign = 'left';
 
-    // Draw GPS Route Polyline in Center Canvas Box
+    // Draw GPS Route Polyline in Spacious 9:16 Center Canvas Box
     if (opts.routePoints.length >= 2) {
         const lats = opts.routePoints.map((p) => p.lat);
         const lngs = opts.routePoints.map((p) => p.lng);
@@ -139,10 +139,10 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
         const latSpan = Math.max(0.0005, maxLat - minLat);
         const lngSpan = Math.max(0.0005, maxLng - minLng);
 
-        const boxX = 140;
-        const boxY = 230;
-        const boxW = W - 280;
-        const boxH = 540;
+        const boxX = 120;
+        const boxY = 270;
+        const boxW = W - 240;
+        const boxH = 980;
         const scale = Math.min(boxW / lngSpan, boxH / latSpan);
         const offsetX = boxX + (boxW - lngSpan * scale) / 2;
         const offsetY = boxY + (boxH - latSpan * scale) / 2;
@@ -186,10 +186,10 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
         ctx.restore();
     }
 
-    // Bottom Run Telemetry
+    // Bottom Run Telemetry (spacious 9:16 Story footer)
     ctx.fillStyle = '#FAFAFA';
-    ctx.font = '700 66px Geist, Inter, system-ui, sans-serif';
-    ctx.fillText(opts.title, 80, H - 315);
+    ctx.font = '700 72px Geist, Inter, system-ui, sans-serif';
+    ctx.fillText(opts.title, 80, H - 375);
 
     const metrics = [
         ['DISTANCE', `${opts.distanceKm.toFixed(2)} km`],
@@ -199,20 +199,20 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
     metrics.forEach(([lbl, val], idx) => {
         const bx = 80 + idx * 320;
         ctx.fillStyle = '#A1A1AA';
-        ctx.font = '600 20px "Geist Mono", monospace';
-        ctx.fillText(lbl, bx, H - 225);
+        ctx.font = '600 21px "Geist Mono", monospace';
+        ctx.fillText(lbl, bx, H - 275);
         ctx.fillStyle = '#FAFAFA';
-        ctx.font = '700 42px "Geist Mono", monospace';
-        ctx.fillText(val, bx, H - 172);
+        ctx.font = '700 44px "Geist Mono", monospace';
+        ctx.fillText(val, bx, H - 216);
     });
 
     ctx.fillStyle = '#A1A1AA';
-    ctx.font = '500 22px "Geist Mono", monospace';
-    ctx.fillText(`+${opts.elevationGainM}m elev · ${opts.calories} kcal`, 80, H - 110);
+    ctx.font = '500 23px "Geist Mono", monospace';
+    ctx.fillText(`+${opts.elevationGainM}m elev · ${opts.calories} kcal`, 80, H - 142);
 
     ctx.fillStyle = '#71717A';
-    ctx.font = '500 22px "Geist Mono", monospace';
-    ctx.fillText('Ascend', 80, H - 64);
+    ctx.font = '500 23px "Geist Mono", monospace';
+    ctx.fillText('Ascend', 80, H - 86);
 
     const slug = opts.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const link = document.createElement('a');
