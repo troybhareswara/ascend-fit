@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ascend-pwa-v2';
+const CACHE_NAME = 'ascend-pwa-v3';
 
 const STATIC_ASSET_PREFIXES = ['/build/', '/icons/'];
 const STATIC_EXACT_PATHS = ['/favicon.svg', '/manifest.webmanifest'];
