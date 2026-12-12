@@ -11,14 +11,14 @@
 <p align="center">
   <a href="https://ascend.bhareswara.site">Live App</a> •
   <a href="#features">Features</a> •
-  <a href="#whats-new-in-v110">v1.1.0 Highlights</a> •
+  <a href="#whats-new-in-v111">v1.1.1 Highlights</a> •
   <a href="#tech-stack">Tech Stack</a> •
   <a href="#local-development">Local Setup</a> •
   <a href="#production-deployment">Deployment</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.1.0-FAFAFA?style=flat-square&labelColor=09090B" alt="Version v1.1.0" />
+  <img src="https://img.shields.io/badge/version-v1.1.1-FAFAFA?style=flat-square&labelColor=09090B" alt="Version v1.1.1" />
   <img src="https://img.shields.io/badge/Laravel-13-FAFAFA?style=flat-square&labelColor=18181B" alt="Laravel 13" />
   <img src="https://img.shields.io/badge/React-19_%2B_TypeScript-FAFAFA?style=flat-square&labelColor=18181B" alt="React 19 + TypeScript" />
   <img src="https://img.shields.io/badge/Inertia.js-3-FAFAFA?style=flat-square&labelColor=18181B" alt="Inertia.js 3" />
@@ -37,9 +37,11 @@ Designed with an **Obsidian Monochrome + Micro-Accent** visual system (`#09090B`
 
 ---
 
-## What's New in v1.1.0
+## What's New in v1.1.1
 
-- **Apex Rise PWA Intro Splash Screen** — 1.35s Obsidian monolith & Apex Arrow reveal (plays once per session, tap-to-skip, respects `prefers-reduced-motion`).
+- **120fps GPU-Composited Apex Rise Splash Screen** — 1.4s pure `transform` + `opacity` Obsidian monolith & Apex Arrow reveal (zero layout reflow, plays once per session, tap-to-skip, respects `prefers-reduced-motion`).
+- **9:16 Story Portrait Proof Cards (`1080×1920`)** — Full-screen portrait PNG exports for both GPS Runs and Gym Workouts ready for Instagram Stories & WhatsApp Status.
+- **Isolated Map Stacking (`isolate z-0`)** — Traps Leaflet map panes cleanly inside their container so Finish Run, Discard, and Route Inspector modals always float cleanly above the map.
 - **Native-App Mobile Ergonomics** — Pinch & double-tap zoom locked on the app shell (while preserving zoom inside Leaflet maps), iPhone Notch / Dynamic Island safe-area spacing + translucent status bar shield, and full-bleed Obsidian PWA icons.
 - **86-Exercise Library & Grouped Muscle Picker** — Expanded with 35+ gym machine & cable exercises, sticky muscle-group headers, full-width search, and 4-way equipment filtering (`All · Machine · Cable · Free Wt`).
 - **Editable Weekly Routine Schedule (`Mon–Sun`)** — Assign any of your routines (or *Quick Workout* / *Rest Day*) to exact weekdays in Settings; **Today** and **Calendar** automatically load each day's scheduled routine.
@@ -68,13 +70,13 @@ Designed with an **Obsidian Monochrome + Micro-Accent** visual system (`#09090B`
   - Previous-session ghost sets, real-time **Estimated 1RM**, and automatic **PR detection**.
   - Set types (`Warmup`, `Working`, `Drop`, `Failure`), tactile pop completion checkmarks, built-in **Barbell Plate Calculator**, and **Discard/Cancel** confirmation modal.
   - **Persistent Cross-Tab Rest Timer** that stays active while navigating between tabs.
-  - **Workout Proof Photos** (up to 4 per session) and **1080×1350 Workout Proof Card PNG** export.
+  - **Workout Proof Photos** (up to 4 per session) and **1080×1920 Workout Proof Card PNG** export.
 
 ### 4. Native GPS Run Tracker (`/train/run`)
 - 100% free built-in alternative to paid running APIs.
 - **Ascend Obsidian Google Maps** — custom monochrome street tiles + Dark Hybrid Satellite toggle, `+ / −` zoom, GPS re-center, and automatic lock to your live location.
 - Real-time **Haversine distance**, elapsed timer, live & average pace (`/km`), automatic km splits, elevation gain, and calorie sync to **Fuel** and **Calendar**.
-- Includes **Live GPS**, **Desktop Demo Simulator**, **Manual Log**, **Route Inspector**, and **1080×1350 Run Proof Card PNG** export with glowing route trace.
+- Includes **Live GPS**, **Desktop Demo Simulator**, **Manual Log**, **Route Inspector**, and **1080×1920 Run Proof Card PNG** export with glowing route trace.
 
 ### 5. Fuel & Gemini AI Snap-to-Macro (`/fuel`)
 - Animated Date Navigator (`< Date >`) with daily macro bars and **Complete Nutrition Profile**:
@@ -102,7 +104,7 @@ Designed with an **Obsidian Monochrome + Micro-Accent** visual system (`#09090B`
 |---|---|
 | **Backend** | PHP 8.4+, Laravel 13, Laravel Socialite (Google OAuth), Eloquent ORM |
 | **Frontend** | React 19, TypeScript, Inertia.js 3, Tailwind CSS v4, Framer Motion, Lucide Icons |
-| **Maps & Export** | Leaflet + Custom Obsidian Google Maps Tiles, HTML5 Canvas (`1080×1350` PNG Proof Cards) |
+| **Maps & Export** | Leaflet + Custom Obsidian Google Maps Tiles, HTML5 Canvas (`1080×1920` PNG Proof Cards) |
 | **AI Engine** | Google Gemini REST API (Per-user encrypted BYOK, Vision + Flash-Lite Chat) |
 | **Database** | SQLite (zero-config local & production) or MySQL / PostgreSQL |
 | **PWA & Build** | Vite 8, Web App Manifest, Static Service Worker, Full-Bleed Obsidian PNG Icons |
