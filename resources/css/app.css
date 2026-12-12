@@ -48,11 +48,29 @@
 }
 
 .safe-bottom {
-    padding-bottom: max(env(safe-area-inset-bottom), 14px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
 }
 
 .safe-top {
-    padding-top: max(env(safe-area-inset-top), 12px);
+    padding-top: calc(env(safe-area-inset-top, 0px) + 14px);
+}
+
+.sticky-safe-top {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+
+.status-bar-shield {
+    height: env(safe-area-inset-top, 0px);
+}
+
+.safe-main-bottom {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6.5rem);
+}
+
+@media (min-width: 768px) {
+    .safe-main-bottom {
+        padding-bottom: 2.5rem;
+    }
 }
 
 /* Subtle obsidian scrollbar */
@@ -74,4 +92,13 @@
 .leaflet-container {
     background: #09090B !important;
     font-family: var(--font-mono) !important;
+}
+
+/* Custom Obsidian Monochrome styling for Google Maps street & hybrid satellite tiles */
+.ascend-gmap-obsidian {
+    filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(98%) grayscale(85%);
+}
+
+.ascend-gmap-satellite {
+    filter: brightness(80%) contrast(108%) saturate(55%);
 }

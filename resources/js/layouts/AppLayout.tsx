@@ -34,6 +34,9 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
 
     return (
         <div className="min-h-dvh bg-[#09090B] text-[#FAFAFA]">
+            {/* iOS Notch / Dynamic Island Status Bar Translucent Shield */}
+            <div className="status-bar-shield pointer-events-none fixed top-0 right-0 left-0 z-50 bg-[#09090B]/92 backdrop-blur-md md:hidden" />
+
             {/* Desktop Left Sidebar + Mobile Top Safe Shell */}
             <div className="mx-auto flex min-h-dvh max-w-5xl flex-col md:flex-row">
                 {/* Desktop Minimalist Sidebar */}
@@ -98,7 +101,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                 </aside>
 
                 {/* Main Content Viewport */}
-                <main className="relative flex-1 pb-24 md:pb-10">
+                <main className="safe-top safe-main-bottom relative flex-1">
                     {/* Flash Toast */}
                     <AnimatePresence>
                         {(props.flash.success || props.flash.error) && (
@@ -107,7 +110,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, y: -12 }}
                                 transition={{ duration: 0.25, ease: EASE_ASCEND }}
-                                className="sticky top-3 z-40 mx-auto max-w-md px-4 pt-2"
+                                className="sticky-safe-top sticky z-40 mx-auto max-w-md px-4 pt-1"
                             >
                                 <div
                                     className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium backdrop-blur-md ${
@@ -130,7 +133,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: -10, scale: 0.96 }}
                                 transition={SPRING_SNAPPY}
-                                className="sticky top-2 z-30 mx-auto max-w-xl px-4 pt-2"
+                                className="sticky-safe-top sticky z-30 mx-auto max-w-xl px-4 pt-1"
                             >
                                 <div className="overflow-hidden rounded-2xl border border-[#3F3F46] bg-[#18181B]/95 px-4 py-2.5 backdrop-blur-md">
                                     <div className="flex items-center justify-between gap-2">
@@ -179,7 +182,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                     </AnimatePresence>
 
                     {/* Screen Slot */}
-                    <div className="mx-auto w-full max-w-2xl px-4 pt-3 sm:px-6">
+                    <div className="mx-auto w-full max-w-2xl px-4 pt-1 sm:px-6 md:pt-3">
                         {React.isValidElement(children)
                             ? React.cloneElement(children as React.ReactElement<{ onOpenAsk?: () => void }>, {
                                   onOpenAsk: () => setAskOpen(true),

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { getCsrfHeaders, parseJsonSafe } from '@/lib/http';
-import { cardVariants, EASE_ASCEND, pageVariants, SPRING_SHEET, TACTILE_TAP } from '@/lib/motion';
+import { cardVariants, EASE_ASCEND, pageVariants, SPRING_SHEET, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
 import type { SharedProps } from '@/types/ascend';
 
 interface MealItemRow {
@@ -521,8 +521,10 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                     >
                         <div className="mx-auto flex h-full w-full max-w-md flex-col px-4 py-3">
                             {/* Top Camera HUD */}
-                            <div className="mb-3 flex items-center justify-between">
+                            <div className="mb-2.5 flex items-center justify-between gap-2">
                                 <button
+                                    type="button"
+                                    aria-label="Close scanner"
                                     onClick={() => {
                                         if (aiResult) {
                                             setAiResult(null);
@@ -530,34 +532,53 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                             setCameraOpen(false);
                                         }
                                     }}
-                                    className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#27272A] bg-[#111114]"
+                                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
                                 >
                                     <X className="h-4 w-4" />
                                 </button>
 
-                                <div className="flex items-center gap-2 rounded-full border border-[#3F3F46] bg-[#111114] px-3 py-1.5">
+                                <div className="flex min-w-0 items-center gap-2 rounded-full border border-[#3F3F46] bg-[#111114] px-3.5 py-1.5">
                                     <span
-                                        className={`h-2 w-2 rounded-full ${
+                                        className={`h-2 w-2 shrink-0 rounded-full ${
                                             integrations?.gemini_connected ? 'bg-[#22C55E]' : 'bg-[#F59E0B]'
                                         }`}
                                     />
-                                    <span className="font-mono text-[10.5px] font-semibold">
+                                    <span className="truncate font-mono text-[10.5px] font-semibold">
                                         {aiResult
                                             ? `Vision AI · ${aiResult.confidence}%`
                                             : integrations?.gemini_vision_model || 'Vision AI · Max Detail'}
                                     </span>
                                 </div>
 
-                                <select
-                                    value={mealSlot}
-                                    onChange={(e) => setMealSlot(e.target.value as typeof mealSlot)}
-                                    className="h-10 cursor-pointer rounded-full border border-[#27272A] bg-[#111114] px-3 font-mono text-[10.5px] font-semibold text-[#FAFAFA] focus:outline-none"
-                                >
-                                    <option value="breakfast">Breakfast</option>
-                                    <option value="lunch">Lunch</option>
-                                    <option value="dinner">Dinner</option>
-                                    <option value="snack">Snack</option>
-                                </select>
+                                <div className="w-10 shrink-0" aria-hidden="true" />
+                            </div>
+
+                            {/* Clean 4-Segment Meal Slot Bar (replaces native select bug on iOS) */}
+                            <div className="mb-3 grid grid-cols-4 gap-1 rounded-2xl border border-[#27272A] bg-[#111114] p-1">
+                                {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map((slot) => {
+                                    const active = mealSlot === slot;
+                                    return (
+                                        <button
+                                            key={slot}
+                                            type="button"
+                                            onClick={() => setMealSlot(slot)}
+                                            className={`relative flex h-9 cursor-pointer items-center justify-center rounded-xl font-mono text-[10.5px] font-semibold uppercase tracking-wide transition-colors ${
+                                                active
+                                                    ? 'text-[#09090B]'
+                                                    : 'text-[#71717A] hover:text-[#D4D4D8]'
+                                            }`}
+                                        >
+                                            {active && (
+                                                <motion.span
+                                                    layoutId="scanner-meal-slot"
+                                                    transition={SPRING_SNAPPY}
+                                                    className="absolute inset-0 rounded-xl bg-[#FAFAFA]"
+                                                />
+                                            )}
+                                            <span className="relative z-10">{slot}</span>
+                                        </button>
+                                    );
+                                })}
                             </div>
 
                             {!aiResult ? (
@@ -903,6 +924,22 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                 className="space-y-3 border-t border-[#27272A] pt-3"
                             >
                                 <div className="font-mono text-[9.5px] text-[#71717A]">MANUAL ENTRY</div>
+                                <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#27272A] bg-[#09090B] p-1">
+                                    {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map((slot) => (
+                                        <button
+                                            key={slot}
+                                            type="button"
+                                            onClick={() => manualForm.setData('meal_slot', slot)}
+                                            className={`h-8 cursor-pointer rounded-lg font-mono text-[10px] font-semibold uppercase transition-colors ${
+                                                manualForm.data.meal_slot === slot
+                                                    ? 'bg-[#FAFAFA] text-[#09090B]'
+                                                    : 'text-[#71717A] hover:text-[#D4D4D8]'
+                                            }`}
+                                        >
+                                            {slot}
+                                        </button>
+                                    ))}
+                                </div>
                                 <input
                                     type="text"
                                     required
