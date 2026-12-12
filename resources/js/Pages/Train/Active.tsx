@@ -3,6 +3,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, Check, Disc3, Download, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
+import { ExercisePickerList } from '@/components/ExercisePickerList';
 import { LogoApex } from '@/components/LogoApex';
 import { useRestTimer } from '@/contexts/RestTimerContext';
 import { getCsrfHeaders } from '@/lib/http';
@@ -13,6 +14,7 @@ import type { SharedProps } from '@/types/ascend';
 interface ExerciseItem {
     id: number;
     name: string;
+    equipment?: string;
     primary_muscle: string;
     secondary_muscles: string[];
 }
@@ -340,7 +342,9 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                             />
 
                                             <motion.button
-                                                whileTap={{ scale: 0.9 }}
+                                                whileTap={{ scale: 0.86 }}
+                                                animate={row.completed ? { scale: [1, 1.15, 1] } : { scale: 1 }}
+                                                transition={{ duration: 0.24, ease: EASE_ASCEND }}
                                                 type="button"
                                                 onClick={() => persistSet(row, { completed: !row.completed })}
                                                 className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg font-mono text-[10px] font-bold transition-colors ${
@@ -454,31 +458,24 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             animate={{ y: 0 }}
                             exit={{ y: '100%' }}
                             transition={SPRING_SHEET}
-                            className="relative z-10 flex max-h-[80vh] w-full max-w-md flex-col rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
+                            className="safe-bottom relative z-10 flex h-[84dvh] max-h-[84dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] px-5 pt-3 sm:h-[78vh] sm:rounded-[26px] sm:border"
                         >
-                            <div className="mb-3 flex items-center justify-between">
+                            <div className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-[#3F3F46] sm:hidden" />
+
+                            <div className="mb-3 flex shrink-0 items-center justify-between">
                                 <h3 className="text-base font-semibold text-[#FAFAFA]">Add Exercise</h3>
                                 <button
+                                    type="button"
                                     onClick={() => setShowAddEx(false)}
-                                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#A1A1AA]"
+                                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#A1A1AA] hover:bg-[#18181B]"
                                 >
                                     <X className="h-4 w-4" />
                                 </button>
                             </div>
-                            <div className="flex-1 space-y-1.5 overflow-y-auto">
-                                {exerciseLibrary.map((ex) => (
-                                    <button
-                                        key={ex.id}
-                                        onClick={() => addSet(ex.id)}
-                                        className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[#27272A] bg-[#09090B] px-3.5 py-3 text-left text-xs hover:border-[#FAFAFA]"
-                                    >
-                                        <span className="font-medium text-[#FAFAFA]">{ex.name}</span>
-                                        <span className="font-mono text-[10px] text-[#71717A] uppercase">
-                                            {ex.primary_muscle.replace('_', ' ')}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
+                            <ExercisePickerList
+                                exercises={exerciseLibrary}
+                                onSelect={(id) => addSet(id)}
+                            />
                         </motion.div>
                     </div>
                 )}

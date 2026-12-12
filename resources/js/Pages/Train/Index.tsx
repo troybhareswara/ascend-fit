@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Navigation, Pencil, Play, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { CalendarDays, Camera, Navigation, Pencil, Play, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
+import { ExercisePickerList } from '@/components/ExercisePickerList';
 import { RouteThumbSvg } from '@/components/RouteThumbSvg';
 import { formatDuration, formatPace, type GpsPoint } from '@/lib/runCard';
 import { cardVariants, pageVariants, SPRING_SHEET, TACTILE_TAP } from '@/lib/motion';
@@ -116,14 +117,23 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                         Fast Volm-style logging · Progressive overload
                     </p>
                 </div>
-                <motion.button
-                    whileTap={TACTILE_TAP}
-                    onClick={openCreateRoutine}
-                    className="flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#27272A] bg-[#18181B] px-3.5 text-xs font-medium text-[#FAFAFA] hover:border-[#3F3F46]"
-                >
-                    <Plus className="h-3.5 w-3.5" />
-                    Routine
-                </motion.button>
+                <div className="flex items-center gap-2">
+                    <Link
+                        href="/settings#schedule"
+                        className="flex h-10 items-center gap-1.5 rounded-xl border border-[#27272A] bg-[#111114] px-3 text-xs font-medium text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                    >
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        Schedule
+                    </Link>
+                    <motion.button
+                        whileTap={TACTILE_TAP}
+                        onClick={openCreateRoutine}
+                        className="flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#27272A] bg-[#18181B] px-3.5 text-xs font-medium text-[#FAFAFA] hover:border-[#3F3F46]"
+                    >
+                        <Plus className="h-3.5 w-3.5" />
+                        Routine
+                    </motion.button>
+                </div>
             </motion.header>
 
             {/* Active Session Banner OR Quick Start */}
@@ -326,9 +336,11 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                             exit={{ y: '100%' }}
                             transition={SPRING_SHEET}
                             onSubmit={submitRoutine}
-                            className="relative z-10 flex max-h-[85vh] w-full max-w-md flex-col rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
+                            className="safe-bottom relative z-10 flex h-[88dvh] max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] px-5 pt-3 sm:h-[82vh] sm:rounded-[26px] sm:border"
                         >
-                            <div className="mb-4 flex items-center justify-between">
+                            <div className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-[#3F3F46] sm:hidden" />
+
+                            <div className="mb-3 flex shrink-0 items-center justify-between">
                                 <h2 className="text-lg font-semibold text-[#FAFAFA]">
                                     {editingRoutineId ? 'Edit Routine' : 'New Custom Routine'}
                                 </h2>
@@ -341,55 +353,39 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                                 </button>
                             </div>
 
-                            <div className="space-y-3">
+                            <div className="shrink-0 space-y-2.5">
                                 <input
                                     type="text"
                                     required
                                     placeholder="Routine name (e.g. Upper Power)"
                                     value={routineForm.data.name}
                                     onChange={(e) => routineForm.setData('name', e.target.value)}
-                                    className="h-11 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3.5 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#FAFAFA] focus:outline-none"
+                                    className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3.5 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#FAFAFA] focus:outline-none"
                                 />
                                 <input
                                     type="text"
                                     placeholder="Target muscles (e.g. Chest · Back · Arms)"
                                     value={routineForm.data.muscles_summary}
                                     onChange={(e) => routineForm.setData('muscles_summary', e.target.value)}
-                                    className="h-11 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3.5 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#FAFAFA] focus:outline-none"
+                                    className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3.5 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#FAFAFA] focus:outline-none"
                                 />
                             </div>
 
-                            <div className="mt-4 mb-2 font-mono text-[10px] text-[#71717A]">
+                            <div className="mt-3 mb-2 shrink-0 font-mono text-[10px] font-semibold text-[#71717A]">
                                 SELECT EXERCISES ({routineForm.data.exercise_ids.length} SELECTED)
                             </div>
-                            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
-                                {exerciseLibrary.map((ex) => {
-                                    const picked = routineForm.data.exercise_ids.includes(ex.id);
-                                    return (
-                                        <button
-                                            key={ex.id}
-                                            type="button"
-                                            onClick={() => toggleEx(ex.id)}
-                                            className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
-                                                picked
-                                                    ? 'border-[#FAFAFA] bg-[#18181B] text-[#FAFAFA]'
-                                                    : 'border-[#27272A] bg-[#09090B] text-[#A1A1AA]'
-                                            }`}
-                                        >
-                                            <span className="font-medium">{ex.name}</span>
-                                            <span className="font-mono text-[10px] text-[#71717A] uppercase">
-                                                {ex.primary_muscle.replace('_', ' ')}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                            <ExercisePickerList
+                                exercises={exerciseLibrary}
+                                selectedIds={routineForm.data.exercise_ids}
+                                onSelect={toggleEx}
+                                multiSelect
+                            />
 
                             <motion.button
                                 whileTap={TACTILE_TAP}
                                 type="submit"
                                 disabled={routineForm.processing || routineForm.data.exercise_ids.length === 0}
-                                className="mt-4 h-12 w-full cursor-pointer rounded-xl bg-[#FAFAFA] text-sm font-semibold text-[#09090B] disabled:opacity-40"
+                                className="mt-3 h-12 w-full shrink-0 cursor-pointer rounded-xl bg-[#FAFAFA] text-sm font-semibold text-[#09090B] disabled:opacity-40"
                             >
                                 {editingRoutineId ? 'Update Routine' : 'Save Routine'}
                             </motion.button>

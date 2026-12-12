@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Head, useForm } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
-import { EASE_ASCEND, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
+import { EASE_ASCEND, slideHorizontalVariants, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
 import type { UserProfile } from '@/types/ascend';
 
 interface Props {
@@ -11,6 +11,12 @@ interface Props {
 
 export default function Onboarding({ existingProfile }: Props) {
     const [step, setStep] = useState<1 | 2 | 3>(1);
+    const [stepDir, setStepDir] = useState(1);
+
+    const goToStep = (next: 1 | 2 | 3) => {
+        setStepDir(next >= step ? 1 : -1);
+        setStep(next);
+    };
 
     const form = useForm({
         sex: (existingProfile?.sex ?? 'male') as 'male' | 'female',
@@ -24,7 +30,10 @@ export default function Onboarding({ existingProfile }: Props) {
             | 'light'
             | 'moderate'
             | 'very_active',
-        weekly_gym_days: existingProfile?.weekly_gym_days ?? 5,
+        weekly_gym_days: existingProfile?.gym_days?.length ?? existingProfile?.weekly_gym_days ?? 4,
+        gym_days: (existingProfile?.gym_days && existingProfile.gym_days.length > 0
+            ? existingProfile.gym_days
+            : [1, 2, 4, 5]) as number[],
         goal_mode: (existingProfile?.goal_mode ?? 'cut') as 'cut' | 'bulk' | 'recomp' | 'maintain',
         weekly_rate_kg: existingProfile?.weekly_rate_kg ?? -0.5,
     });
@@ -95,14 +104,15 @@ export default function Onboarding({ existingProfile }: Props) {
                         </p>
                     </div>
 
-                    <AnimatePresence mode="wait">
+                    <AnimatePresence mode="wait" custom={stepDir}>
                         {step === 1 && (
                             <motion.div
                                 key="step-1"
-                                initial={{ opacity: 0, x: 18 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: -18 }}
-                                transition={{ duration: 0.28, ease: EASE_ASCEND }}
+                                custom={stepDir}
+                                variants={slideHorizontalVariants}
+                                initial="initial"
+                                animate="animate"
+                                exit="exit"
                                 className="space-y-4"
                             >
                                 {/* Sex Toggle */}
@@ -167,10 +177,11 @@ export default function Onboarding({ existingProfile }: Props) {
                         {step === 2 && (
                             <motion.div
                                 key="step-2"
-                                initial={{ opacity: 0, x: 18 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: -18 }}
-                                transition={{ duration: 0.28, ease: EASE_ASCEND }}
+                                custom={stepDir}
+                                variants={slideHorizontalVariants}
+                                initial="initial"
+                                animate="animate"
+                                exit="exit"
                                 className="space-y-4"
                             >
                                 <div className="space-y-2">
@@ -238,25 +249,53 @@ export default function Onboarding({ existingProfile }: Props) {
 
                                 <div className="space-y-2">
                                     <div className="flex justify-between font-mono text-[10px] text-[#71717A]">
-                                        <span>GYM SESSIONS / WEEK</span>
-                                        <span className="text-[#FAFAFA]">{form.data.weekly_gym_days}x / week</span>
+                                        <span>PREFERRED GYM DAYS</span>
+                                        <span className="text-[#FAFAFA]">
+                                            {form.data.gym_days.length}x / week
+                                        </span>
                                     </div>
-                                    <div className="grid grid-cols-5 gap-2">
-                                        {[3, 4, 5, 6, 7].map((d) => (
-                                            <button
-                                                key={d}
-                                                type="button"
-                                                onClick={() => form.setData('weekly_gym_days', d)}
-                                                className={`h-11 cursor-pointer rounded-xl border font-mono text-xs font-semibold ${
-                                                    form.data.weekly_gym_days === d
-                                                        ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
-                                                        : 'border-[#27272A] bg-[#111114] text-[#A1A1AA]'
-                                                }`}
-                                            >
-                                                {d}x
-                                            </button>
-                                        ))}
+                                    <div className="grid grid-cols-7 gap-1.5">
+                                        {[
+                                            [1, 'Mon'],
+                                            [2, 'Tue'],
+                                            [3, 'Wed'],
+                                            [4, 'Thu'],
+                                            [5, 'Fri'],
+                                            [6, 'Sat'],
+                                            [7, 'Sun'],
+                                        ].map(([dayNum, label]) => {
+                                            const num = dayNum as number;
+                                            const active = form.data.gym_days.includes(num);
+                                            return (
+                                                <button
+                                                    key={num}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const exists = form.data.gym_days.includes(num);
+                                                        if (exists && form.data.gym_days.length <= 1) return;
+                                                        const next = exists
+                                                            ? form.data.gym_days.filter((d) => d !== num)
+                                                            : [...form.data.gym_days, num].sort((a, b) => a - b);
+                                                        form.setData({
+                                                            ...form.data,
+                                                            gym_days: next,
+                                                            weekly_gym_days: next.length,
+                                                        });
+                                                    }}
+                                                    className={`flex h-11 cursor-pointer flex-col items-center justify-center rounded-xl border font-mono text-[10.5px] font-semibold transition-colors ${
+                                                        active
+                                                            ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
+                                                            : 'border-[#27272A] bg-[#111114] text-[#71717A] hover:text-[#D4D4D8]'
+                                                    }`}
+                                                >
+                                                    {label}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
+                                    <p className="text-[11px] text-[#71717A]">
+                                        Choose your exact training days. Unselected days are marked as planned rest days.
+                                    </p>
                                 </div>
                             </motion.div>
                         )}
@@ -264,10 +303,11 @@ export default function Onboarding({ existingProfile }: Props) {
                         {step === 3 && (
                             <motion.div
                                 key="step-3"
-                                initial={{ opacity: 0, x: 18 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: -18 }}
-                                transition={{ duration: 0.28, ease: EASE_ASCEND }}
+                                custom={stepDir}
+                                variants={slideHorizontalVariants}
+                                initial="initial"
+                                animate="animate"
+                                exit="exit"
                                 className="space-y-4"
                             >
                                 <div className="rounded-2xl border border-[#3F3F46] bg-[#111114] p-5">
@@ -319,7 +359,7 @@ export default function Onboarding({ existingProfile }: Props) {
                             <motion.button
                                 whileTap={TACTILE_TAP}
                                 type="button"
-                                onClick={() => setStep((step - 1) as 1 | 2)}
+                                onClick={() => goToStep((step - 1) as 1 | 2)}
                                 className="flex h-13 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#27272A] bg-[#111114] px-5 text-sm font-medium text-[#FAFAFA]"
                             >
                                 <ArrowLeft className="h-4 w-4" />
@@ -331,7 +371,7 @@ export default function Onboarding({ existingProfile }: Props) {
                             <motion.button
                                 whileTap={TACTILE_TAP}
                                 type="button"
-                                onClick={() => setStep((step + 1) as 2 | 3)}
+                                onClick={() => goToStep((step + 1) as 2 | 3)}
                                 className="flex h-13 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FAFAFA] text-sm font-semibold text-[#09090B]"
                             >
                                 Continue

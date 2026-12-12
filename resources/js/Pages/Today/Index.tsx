@@ -12,12 +12,15 @@ interface WeekDay {
     dow: string;
     day_num: number;
     is_today: boolean;
+    is_scheduled_gym?: boolean;
     has_gym: boolean;
     has_strava: boolean;
 }
 
 interface TodayProps {
     todayDateLabel: string;
+    isScheduledToday?: boolean;
+    gymDays?: number[];
     fuel: {
         calories: number;
         protein_g: number;
@@ -44,6 +47,7 @@ interface TodayProps {
 
 function TodayContent({
     todayDateLabel,
+    isScheduledToday = true,
     fuel,
     nextRoutine,
     activeWorkout,
@@ -217,8 +221,20 @@ function TodayContent({
                 className="rounded-[20px] border border-[#3F3F46] bg-[#111114] p-4 sm:p-5"
             >
                 <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
-                        {activeWorkout ? 'SESSION IN PROGRESS' : 'SCHEDULED WORKOUT'}
+                    <span
+                        className={`font-mono text-[10px] font-semibold tracking-widest ${
+                            activeWorkout
+                                ? 'text-[#22C55E]'
+                                : isScheduledToday
+                                  ? 'text-[#FAFAFA]'
+                                  : 'text-[#71717A]'
+                        }`}
+                    >
+                        {activeWorkout
+                            ? 'SESSION IN PROGRESS'
+                            : isScheduledToday
+                              ? 'SCHEDULED GYM DAY'
+                              : 'PLANNED REST DAY · OPTIONAL'}
                     </span>
                     {nextRoutine && !activeWorkout && (
                         <span className="font-mono text-[10.5px] text-[#A1A1AA]">
@@ -228,12 +244,18 @@ function TodayContent({
                 </div>
 
                 <h2 className="mt-2 text-lg font-semibold text-[#FAFAFA]">
-                    {activeWorkout ? activeWorkout.name : nextRoutine?.name ?? 'Quick Workout'}
+                    {activeWorkout
+                        ? activeWorkout.name
+                        : isScheduledToday
+                          ? nextRoutine?.name ?? 'Quick Workout'
+                          : 'Recovery & Mobility Day'}
                 </h2>
                 <p className="text-xs text-[#A1A1AA]">
                     {activeWorkout
                         ? 'Tap to resume logging sets and rest timer'
-                        : nextRoutine?.muscles_summary ?? 'Custom strength training session'}
+                        : isScheduledToday
+                          ? nextRoutine?.muscles_summary ?? 'Custom strength training session'
+                          : `Optional session available: ${nextRoutine?.name ?? 'Quick Workout'}`}
                 </p>
 
                 {activeWorkout ? (
@@ -274,9 +296,17 @@ function TodayContent({
                 className="rounded-[20px] border border-[#27272A] bg-[#111114] p-4"
             >
                 <div className="mb-3 flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
-                        THIS WEEK · {sessionsThisWeek}/{profile?.weekly_gym_days ?? 5} SESSIONS
-                    </span>
+                    <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
+                            THIS WEEK · {sessionsThisWeek}/{profile?.weekly_gym_days ?? 4} SESSIONS
+                        </span>
+                        <Link
+                            href="/settings#schedule"
+                            className="font-mono text-[9.5px] text-[#A1A1AA] underline decoration-[#3F3F46] underline-offset-2 hover:text-[#FAFAFA]"
+                        >
+                            Edit schedule
+                        </Link>
+                    </div>
                     <span className="font-mono text-[11px] font-semibold text-[#22C55E]">
                         {streak}d Streak
                     </span>
@@ -290,13 +320,25 @@ function TodayContent({
                             className={`flex flex-col items-center gap-1 rounded-xl border py-2.5 transition-colors ${
                                 day.is_today
                                     ? 'border-[#FAFAFA] bg-[#18181B]'
-                                    : 'border-[#27272A] bg-[#09090B] hover:border-[#3F3F46]'
+                                    : day.is_scheduled_gym
+                                      ? 'border-[#3F3F46]/80 bg-[#09090B] hover:border-[#FAFAFA]/60'
+                                      : 'border-[#27272A]/60 bg-[#09090B]/60 opacity-70 hover:opacity-100'
                             }`}
                         >
-                            <span className="font-mono text-[9.5px] text-[#71717A]">{day.dow}</span>
+                            <span
+                                className={`font-mono text-[9.5px] ${
+                                    day.is_scheduled_gym ? 'text-[#A1A1AA]' : 'text-[#52525B]'
+                                }`}
+                            >
+                                {day.dow}
+                            </span>
                             <span
                                 className={`font-mono text-xs font-semibold tabular-nums ${
-                                    day.is_today || day.has_gym ? 'text-[#FAFAFA]' : 'text-[#71717A]'
+                                    day.is_today || day.has_gym
+                                        ? 'text-[#FAFAFA]'
+                                        : day.is_scheduled_gym
+                                          ? 'text-[#D4D4D8]'
+                                          : 'text-[#52525B]'
                                 }`}
                             >
                                 {day.day_num}
@@ -309,7 +351,9 @@ function TodayContent({
                                           ? 'bg-[#FC4C02]'
                                           : day.is_today
                                             ? 'bg-[#22C55E]'
-                                            : 'bg-[#27272A]'
+                                            : day.is_scheduled_gym
+                                              ? 'border border-[#71717A] bg-transparent'
+                                              : 'bg-[#27272A]/50'
                                 }`}
                             />
                         </Link>

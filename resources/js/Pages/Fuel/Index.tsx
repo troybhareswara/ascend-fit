@@ -114,6 +114,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
     const [contextNote, setContextNote] = useState('');
     const [textMeal, setTextMeal] = useState('');
     const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+    const [shutterFlash, setShutterFlash] = useState(false);
     const [analyzing, setAnalyzing] = useState(false);
     const [scanError, setScanError] = useState<string | null>(null);
     const [aiResult, setAiResult] = useState<AiScanResult | null>(null);
@@ -139,7 +140,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
 
     // Manage live camera stream when Camera Viewfinder 07A opens
     useEffect(() => {
-        if (!cameraOpen || scanMode === 'text' || aiResult) {
+        if (!cameraOpen || scanMode === 'text' || aiResult || previewDataUrl) {
             streamRef.current?.getTracks().forEach((t) => t.stop());
             streamRef.current = null;
             return;
@@ -167,7 +168,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             streamRef.current?.getTracks().forEach((t) => t.stop());
             streamRef.current = null;
         };
-    }, [cameraOpen, scanMode, aiResult]);
+    }, [cameraOpen, scanMode, aiResult, previewDataUrl]);
 
     const runGeminiScan = async (imageBase64?: string) => {
         setScanError(null);
@@ -196,6 +197,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             setMultiplier(1);
         } catch (err) {
             setScanError(err instanceof Error ? err.message : 'Something went wrong.');
+            setPreviewDataUrl(null);
         } finally {
             setAnalyzing(false);
         }
@@ -215,9 +217,18 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                 canvas.height = Math.round(video.videoHeight * scale);
                 canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
                 const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+
+                // Tactile still-photo shutter blink + freeze frame immediately (stops live camera recording feel)
+                setShutterFlash(true);
+                window.setTimeout(() => setShutterFlash(false), 160);
+                video.pause();
+                streamRef.current?.getTracks().forEach((t) => t.stop());
+                streamRef.current = null;
+
                 setPreviewDataUrl(dataUrl);
                 await runGeminiScan(dataUrl);
             } catch (err) {
+                setPreviewDataUrl(null);
                 setScanError(err instanceof Error ? err.message : 'Failed to capture camera frame.');
             }
         } else {
@@ -306,7 +317,18 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                         >
                             <ChevronLeft className="h-3.5 w-3.5" />
                         </button>
-                        <span className="font-mono text-[10.5px] font-medium text-[#FAFAFA]">{dateLabel}</span>
+                        <AnimatePresence mode="wait">
+                            <motion.span
+                                key={date}
+                                initial={{ opacity: 0, y: 4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -4 }}
+                                transition={{ duration: 0.18, ease: EASE_ASCEND }}
+                                className="inline-block min-w-[76px] text-center font-mono text-[10.5px] font-medium text-[#FAFAFA]"
+                            >
+                                {dateLabel}
+                            </motion.span>
+                        </AnimatePresence>
                         <button
                             type="button"
                             disabled={isToday}
@@ -331,6 +353,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                     whileTap={TACTILE_TAP}
                     onClick={() => {
                         setAiResult(null);
+                        setPreviewDataUrl(null);
                         setScanError(null);
                         setCameraOpen(true);
                     }}
@@ -467,43 +490,51 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                         No meals logged today yet. Tap <strong>Scan Meal</strong> to snap your plate.
                     </div>
                 ) : (
-                    meals.map((meal) => (
-                        <div
-                            key={meal.id}
-                            className="flex items-center justify-between rounded-2xl border border-[#27272A] bg-[#111114] px-4 py-3"
-                        >
-                            <div className="min-w-0 pr-3">
-                                <div className="truncate text-sm font-semibold text-[#FAFAFA]">{meal.title}</div>
-                                <div className="mt-0.5 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
-                                    {meal.meal_slot.toUpperCase()} · {meal.protein_g}P · {meal.carbs_g}C · {meal.fat_g}F
-                                    {meal.nutrition_details?.fiber_g
-                                        ? ` · Fiber ${meal.nutrition_details.fiber_g}g`
-                                        : ''}
-                                </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2.5">
-                                <div className="text-right">
-                                    <div className="font-mono text-xs font-bold text-[#FAFAFA] tabular-nums">
-                                        {meal.calories} kcal
+                    <AnimatePresence initial={false}>
+                        {meals.map((meal) => (
+                            <motion.div
+                                key={meal.id}
+                                layout
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, x: -24, height: 0, marginBottom: 0 }}
+                                transition={{ duration: 0.24, ease: EASE_ASCEND }}
+                                className="flex items-center justify-between rounded-2xl border border-[#27272A] bg-[#111114] px-4 py-3"
+                            >
+                                <div className="min-w-0 pr-3">
+                                    <div className="truncate text-sm font-semibold text-[#FAFAFA]">{meal.title}</div>
+                                    <div className="mt-0.5 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
+                                        {meal.meal_slot.toUpperCase()} · {meal.protein_g}P · {meal.carbs_g}C · {meal.fat_g}F
+                                        {meal.nutrition_details?.fiber_g
+                                            ? ` · Fiber ${meal.nutrition_details.fiber_g}g`
+                                            : ''}
                                     </div>
-                                    <span className="inline-block rounded bg-[#18181B] px-1.5 py-0.5 font-mono text-[8.5px] text-[#A1A1AA]">
-                                        {meal.source === 'ai_photo'
-                                            ? 'AI Vision'
-                                            : meal.source === 'preset'
-                                              ? 'Preset'
-                                              : 'Manual'}
-                                    </span>
                                 </div>
-                                <button
-                                    onClick={() => router.delete(`/fuel/meals/${meal.id}`, { preserveScroll: true })}
-                                    aria-label="Delete meal"
-                                    className="cursor-pointer p-1 text-[#52525B] hover:text-[#EF4444]"
-                                >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                            </div>
-                        </div>
-                    ))
+                                <div className="flex shrink-0 items-center gap-2.5">
+                                    <div className="text-right">
+                                        <div className="font-mono text-xs font-bold text-[#FAFAFA] tabular-nums">
+                                            {meal.calories} kcal
+                                        </div>
+                                        <span className="inline-block rounded bg-[#18181B] px-1.5 py-0.5 font-mono text-[8.5px] text-[#A1A1AA]">
+                                            {meal.source === 'ai_photo'
+                                                ? 'AI Vision'
+                                                : meal.source === 'preset'
+                                                  ? 'Preset'
+                                                  : 'Manual'}
+                                        </span>
+                                    </div>
+                                    <motion.button
+                                        whileTap={{ scale: 0.88 }}
+                                        onClick={() => router.delete(`/fuel/meals/${meal.id}`, { preserveScroll: true })}
+                                        aria-label="Delete meal"
+                                        className="cursor-pointer p-1 text-[#52525B] hover:text-[#EF4444]"
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                    </motion.button>
+                                </div>
+                            </motion.div>
+                        ))}
+                    </AnimatePresence>
                 )}
             </motion.section>
 
@@ -528,7 +559,9 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                     onClick={() => {
                                         if (aiResult) {
                                             setAiResult(null);
+                                            setPreviewDataUrl(null);
                                         } else {
+                                            setPreviewDataUrl(null);
                                             setCameraOpen(false);
                                         }
                                     }}
@@ -587,36 +620,72 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                     <div className="relative flex flex-1 flex-col items-center justify-between overflow-hidden rounded-[26px] border border-[#3F3F46] bg-gradient-to-b from-[#18181B] via-[#111114] to-[#09090B] p-4">
                                         {scanMode !== 'text' ? (
                                             <>
-                                                <video
-                                                    ref={videoRef}
-                                                    autoPlay
-                                                    playsInline
-                                                    muted
-                                                    className="absolute inset-0 h-full w-full object-cover opacity-80"
-                                                />
+                                                {previewDataUrl ? (
+                                                    <img
+                                                        src={previewDataUrl}
+                                                        alt="Captured meal"
+                                                        className="absolute inset-0 h-full w-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <video
+                                                        ref={videoRef}
+                                                        autoPlay
+                                                        playsInline
+                                                        muted
+                                                        className="absolute inset-0 h-full w-full object-cover opacity-85"
+                                                    />
+                                                )}
+
+                                                {/* Instant Still-Camera Shutter Flash */}
+                                                <AnimatePresence>
+                                                    {shutterFlash && (
+                                                        <motion.div
+                                                            initial={{ opacity: 0.9 }}
+                                                            animate={{ opacity: 0 }}
+                                                            exit={{ opacity: 0 }}
+                                                            transition={{ duration: 0.16, ease: 'easeOut' }}
+                                                            className="pointer-events-none absolute inset-0 z-30 bg-white"
+                                                        />
+                                                    )}
+                                                </AnimatePresence>
+
+                                                {/* Sleek Monochrome Scanning Sweep While Analyzing Frozen Photo */}
+                                                {analyzing && previewDataUrl && (
+                                                    <motion.div
+                                                        initial={{ top: '8%' }}
+                                                        animate={{ top: ['8%', '88%', '8%'] }}
+                                                        transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                                                        className="pointer-events-none absolute right-4 left-4 z-20 h-[2px] bg-gradient-to-r from-transparent via-[#FAFAFA] to-transparent shadow-[0_0_12px_rgba(250,250,250,0.8)]"
+                                                    />
+                                                )}
+
                                                 <div className="relative z-10 flex w-full items-center justify-between font-mono text-[9.5px] text-[#D4D4D8]">
-                                                    <span className="rounded bg-black/50 px-2 py-0.5">
-                                                        1.0× · 768px FAST
+                                                    <span className="rounded bg-black/55 px-2 py-0.5 backdrop-blur-xs">
+                                                        {previewDataUrl ? 'PHOTO CAPTURED' : '1.0× · PHOTO'}
                                                     </span>
-                                                    <span className="inline-flex items-center gap-1 rounded bg-black/50 px-2 py-0.5">
+                                                    <span className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-0.5 backdrop-blur-xs">
                                                         <Zap className="h-3 w-3" /> AUTO
                                                     </span>
                                                 </div>
 
-                                                {/* Precision Plate Framing Reticle */}
-                                                <div className="relative z-10 flex items-center justify-center">
-                                                    <svg width="240" height="240" viewBox="0 0 268 268" fill="none">
-                                                        <path d="M12 48V24C12 17.4 17.4 12 24 12H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <path d="M220 12H244C250.6 12 256 17.4 256 24V48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <path d="M12 220V244C12 250.6 17.4 256 24 256H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <path d="M256 220V244C256 250.6 250.6 256 244 256H220" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <circle cx="134" cy="134" r="82" stroke="#FAFAFA" strokeOpacity="0.35" strokeWidth="1.2" strokeDasharray="5 5" />
-                                                        <line x1="126" y1="134" x2="142" y2="134" stroke="#FAFAFA" strokeWidth="1.2" strokeOpacity="0.7" />
-                                                        <line x1="134" y1="126" x2="134" y2="142" stroke="#FAFAFA" strokeWidth="1.2" strokeOpacity="0.7" />
-                                                    </svg>
-                                                </div>
+                                                {/* Precision Plate Framing Reticle (only shown before snap) */}
+                                                {!previewDataUrl ? (
+                                                    <div className="relative z-10 flex items-center justify-center">
+                                                        <svg width="240" height="240" viewBox="0 0 268 268" fill="none">
+                                                            <path d="M12 48V24C12 17.4 17.4 12 24 12H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                            <path d="M220 12H244C250.6 12 256 17.4 256 24V48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                            <path d="M12 220V244C12 250.6 17.4 256 24 256H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                            <path d="M256 220V244C256 250.6 250.6 256 244 256H220" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                            <circle cx="134" cy="134" r="82" stroke="#FAFAFA" strokeOpacity="0.35" strokeWidth="1.2" strokeDasharray="5 5" />
+                                                            <line x1="126" y1="134" x2="142" y2="134" stroke="#FAFAFA" strokeWidth="1.2" strokeOpacity="0.7" />
+                                                            <line x1="134" y1="126" x2="134" y2="142" stroke="#FAFAFA" strokeWidth="1.2" strokeOpacity="0.7" />
+                                                        </svg>
+                                                    </div>
+                                                ) : (
+                                                    <div className="relative z-10" />
+                                                )}
 
-                                                <div className="relative z-10 rounded-full border border-[#27272A] bg-[#09090B]/85 px-3.5 py-1.5 font-mono text-[10px] text-[#D4D4D8]">
+                                                <div className="relative z-10 rounded-full border border-[#27272A] bg-[#09090B]/88 px-3.5 py-1.5 font-mono text-[10px] text-[#FAFAFA] backdrop-blur-md">
                                                     {analyzing
                                                         ? 'Analyzing macros & micronutrients...'
                                                         : 'Frame entire plate · Keep spoon visible for scale'}
@@ -649,8 +718,8 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                         </div>
                                     )}
 
-                                    {/* Mode Switcher */}
-                                    <div className="mt-3 grid grid-cols-3 gap-1.5">
+                                    {/* Mode Switcher with smooth spring pill */}
+                                    <div className="mt-3 grid grid-cols-3 gap-1 rounded-full border border-[#27272A] bg-[#09090B] p-1">
                                         {[
                                             ['photo', 'Photo Scan'],
                                             ['label', 'Nutrition Label'],
@@ -658,14 +727,20 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                         ].map(([m, label]) => (
                                             <button
                                                 key={m}
+                                                type="button"
                                                 onClick={() => setScanMode(m as typeof scanMode)}
-                                                className={`h-9 cursor-pointer rounded-full border font-mono text-[10px] font-semibold transition-colors ${
-                                                    scanMode === m
-                                                        ? 'border-[#3F3F46] bg-[#18181B] text-[#FAFAFA]'
-                                                        : 'border-[#27272A] bg-[#09090B] text-[#71717A]'
+                                                className={`relative h-8 cursor-pointer rounded-full font-mono text-[10px] font-semibold transition-colors ${
+                                                    scanMode === m ? 'text-[#FAFAFA]' : 'text-[#71717A]'
                                                 }`}
                                             >
-                                                {label}
+                                                {scanMode === m && (
+                                                    <motion.span
+                                                        layoutId="fuel-scan-mode-pill"
+                                                        transition={SPRING_SNAPPY}
+                                                        className="absolute inset-0 rounded-full border border-[#3F3F46] bg-[#18181B]"
+                                                    />
+                                                )}
+                                                <span className="relative z-10">{label}</span>
                                             </button>
                                         ))}
                                     </div>
@@ -714,6 +789,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
 
                                         <button
                                             onClick={() => {
+                                                setPreviewDataUrl(null);
                                                 setCameraOpen(false);
                                                 setManualOpen(true);
                                             }}
@@ -741,8 +817,9 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                             ) : (
                                 /* GEMINI SNAP-TO-MACRO EDITABLE REVIEW (07) */
                                 <motion.div
-                                    initial={{ opacity: 0, y: 12 }}
+                                    initial={{ opacity: 0, y: 22 }}
                                     animate={{ opacity: 1, y: 0 }}
+                                    transition={{ duration: 0.32, ease: EASE_ASCEND }}
                                     className="flex flex-1 flex-col gap-3 overflow-y-auto"
                                 >
                                     {previewDataUrl && (

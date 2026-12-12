@@ -219,4 +219,65 @@ class AscendFlowTest extends TestCase
         $this->post('/logout');
         $this->post('/auth/demo')->assertForbidden();
     }
+
+    public function test_custom_gym_days_schedule_full_year_heatmap_and_machine_exercises(): void
+    {
+        $this->seed(AscendExerciseSeeder::class);
+        $this->assertGreaterThanOrEqual(80, \App\Models\Exercise::count());
+        $this->assertGreaterThanOrEqual(30, \App\Models\Exercise::where('equipment', 'machine')->count());
+
+        $user = User::factory()->create(['onboarding_completed_at' => null]);
+
+        $this->actingAs($user)->post('/onboarding', [
+            'sex' => 'male',
+            'age' => 24,
+            'height_cm' => 176,
+            'current_weight_kg' => 78,
+            'activity_level' => 'moderate',
+            'gym_days' => [1, 3, 5],
+            'goal_mode' => 'cut',
+        ])->assertRedirect('/today');
+
+        $user->refresh();
+        $this->assertEquals([1, 3, 5], $user->profile->gym_days);
+        $this->assertEquals(3, $user->profile->weekly_gym_days);
+
+        // Update preferred gym days in Settings
+        $this->actingAs($user)
+            ->post('/settings/schedule', ['gym_days' => [2, 4, 6, 7]])
+            ->assertRedirect();
+
+        $user->refresh();
+        $this->assertEquals([2, 4, 6, 7], $user->profile->gym_days);
+        $this->assertEquals(4, $user->profile->weekly_gym_days);
+
+        // Assign specific routines per weekday (Mon-Sun)
+        $routines = $user->routines()->pluck('id')->all();
+        $this->actingAs($user)
+            ->post('/settings/schedule', [
+                'gym_schedule' => [
+                    '1' => (string) $routines[0],
+                    '2' => 'rest',
+                    '3' => (string) $routines[1],
+                    '4' => 'rest',
+                    '5' => (string) $routines[2],
+                    '6' => 'quick',
+                    '7' => 'rest',
+                ],
+            ])
+            ->assertRedirect();
+
+        $user->refresh();
+        $this->assertEquals([1, 3, 5, 6], $user->profile->gym_days);
+        $this->assertEquals($routines[0], $user->profile->gym_schedule['1']);
+        $this->assertEquals('quick', $user->profile->gym_schedule['6']);
+        $this->assertNull($user->profile->gym_schedule['2']);
+        $this->actingAs($user)->get('/today')->assertOk();
+        $this->actingAs($user)->get('/settings')->assertOk();
+
+        // Full-year calendar heatmap for 2026, 2027, 2028
+        $this->actingAs($user)->get('/ascend?tab=calendar&year=2026')->assertOk();
+        $this->actingAs($user)->get('/ascend?tab=calendar&year=2027')->assertOk();
+        $this->actingAs($user)->get('/ascend?tab=calendar&year=2028')->assertOk();
+    }
 }

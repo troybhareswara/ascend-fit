@@ -31,7 +31,9 @@ class OnboardingController extends Controller
             'target_weight_kg' => ['nullable', 'numeric', 'min:30', 'max:250'],
             'body_fat_pct' => ['nullable', 'numeric', 'min:4', 'max:60'],
             'activity_level' => ['required', 'in:sedentary,light,moderate,very_active'],
-            'weekly_gym_days' => ['required', 'integer', 'min:1', 'max:7'],
+            'weekly_gym_days' => ['nullable', 'integer', 'min:1', 'max:7'],
+            'gym_days' => ['nullable', 'array', 'min:1', 'max:7'],
+            'gym_days.*' => ['integer', 'min:1', 'max:7'],
             'goal_mode' => ['required', 'in:cut,bulk,recomp,maintain'],
             'weekly_rate_kg' => ['nullable', 'numeric', 'min:-1.5', 'max:1.0'],
             'target_calories' => ['nullable', 'integer', 'min:1200', 'max:6500'],
@@ -40,6 +42,12 @@ class OnboardingController extends Controller
             'target_fat_g' => ['nullable', 'integer', 'min:20', 'max:250'],
             'target_water_ml' => ['nullable', 'integer', 'min:1000', 'max:8000'],
         ]);
+
+        $gymDays = ! empty($data['gym_days'])
+            ? array_values(array_unique(array_map('intval', $data['gym_days'])))
+            : UserProfile::defaultGymDaysForCount((int) ($data['weekly_gym_days'] ?? 4));
+        sort($gymDays);
+        $weeklyDaysCount = count($gymDays);
 
         $plan = $calculator->calculate($data);
         $user = $request->user();
@@ -54,7 +62,8 @@ class OnboardingController extends Controller
                 'target_weight_kg' => $data['target_weight_kg'] ?? $data['current_weight_kg'],
                 'body_fat_pct' => $data['body_fat_pct'] ?? null,
                 'activity_level' => $data['activity_level'],
-                'weekly_gym_days' => $data['weekly_gym_days'],
+                'weekly_gym_days' => $weeklyDaysCount,
+                'gym_days' => $gymDays,
                 'goal_mode' => $data['goal_mode'],
                 'weekly_rate_kg' => $plan['weekly_rate_kg'],
                 'bmr' => $plan['bmr'],

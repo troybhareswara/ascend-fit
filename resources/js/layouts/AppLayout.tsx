@@ -212,19 +212,25 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                             className="absolute top-0 h-[2px] w-7 rounded-full bg-[#FAFAFA]"
                                         />
                                     )}
-                                    <Icon
-                                        className={`h-5 w-5 transition-colors ${
-                                            isActive ? 'text-[#FAFAFA]' : 'text-[#71717A]'
-                                        }`}
-                                        strokeWidth={isActive ? 2 : 1.75}
-                                    />
-                                    <span
-                                        className={`text-[10px] font-medium transition-colors ${
-                                            isActive ? 'text-[#FAFAFA]' : 'text-[#71717A]'
-                                        }`}
+                                    <motion.div
+                                        whileTap={{ scale: 0.88 }}
+                                        transition={SPRING_SNAPPY}
+                                        className="flex flex-col items-center gap-1"
                                     >
-                                        {item.label}
-                                    </span>
+                                        <Icon
+                                            className={`h-5 w-5 transition-colors ${
+                                                isActive ? 'text-[#FAFAFA]' : 'text-[#71717A]'
+                                            }`}
+                                            strokeWidth={isActive ? 2 : 1.75}
+                                        />
+                                        <span
+                                            className={`text-[10px] font-medium transition-colors ${
+                                                isActive ? 'text-[#FAFAFA]' : 'text-[#71717A]'
+                                            }`}
+                                        >
+                                            {item.label}
+                                        </span>
+                                    </motion.div>
                                 </Link>
                             );
                         })}

@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { createInertiaApp } from '@inertiajs/react';
 import { MotionConfig } from 'framer-motion';
+import { AscendSplash } from '@/components/AscendSplash';
 import { RestTimerProvider } from '@/contexts/RestTimerContext';
 
 createInertiaApp({
@@ -17,6 +18,7 @@ createInertiaApp({
         createRoot(el).render(
             <MotionConfig reducedMotion="user">
                 <RestTimerProvider>
+                    <AscendSplash />
                     <App {...props} />
                 </RestTimerProvider>
             </MotionConfig>

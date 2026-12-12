@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <meta name="description" content="Ascend — Minimalist Obsidian Monochrome gym tracker, Gemini Vision full nutrition scanner, GPS run tracker, muscle map, and goals.">
     <meta name="theme-color" content="#09090B">
     <meta name="mobile-web-app-capable" content="yes">
@@ -33,6 +33,14 @@
                 navigator.serviceWorker.register('/sw.js').catch(() => {});
             });
         }
+        // Prevent iOS Safari pinch-zoom on the app shell while keeping Leaflet map zoom interactive
+        ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+            document.addEventListener(evt, (e) => {
+                if (!e.target || !(e.target instanceof Element) || !e.target.closest('.leaflet-container')) {
+                    e.preventDefault();
+                }
+            }, { passive: false });
+        });
     </script>
 </body>
 </html>

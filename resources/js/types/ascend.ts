@@ -16,6 +16,8 @@ export interface UserProfile {
     body_fat_pct: number | null;
     activity_level: 'sedentary' | 'light' | 'moderate' | 'very_active';
     weekly_gym_days: number;
+    gym_days: number[] | null;
+    gym_schedule?: Record<string, number | 'quick' | null> | null;
     goal_mode: 'cut' | 'bulk' | 'recomp' | 'maintain';
     weekly_rate_kg: number;
     bmr: number;

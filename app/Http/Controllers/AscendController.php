@@ -18,11 +18,12 @@ class AscendController extends Controller
             ? $request->query('range')
             : 'week';
         $month = $request->query('month');
+        $year = $request->filled('year') ? (int) $request->query('year') : null;
 
         return Inertia::render('Ascend/Index', [
             'initialTab' => $request->query('tab', 'muscles'),
             'muscleMap' => $analytics->getMuscleMap($user, $range),
-            'calendar' => $analytics->getCalendarData($user, $month),
+            'calendar' => $analytics->getCalendarData($user, $month, $year),
             'weightLogs' => $user->weightLogs()->take(30)->get(),
             'strengthGoals' => $user->strengthGoals()->get(),
             'proofPhotos' => $user->workoutPhotos()->with('workout:id,name,started_at,total_volume_kg,pr_count')->take(24)->get(),

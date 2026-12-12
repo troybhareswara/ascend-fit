@@ -17,7 +17,7 @@ import { AppLayout } from '@/layouts/AppLayout';
 import { LiveRunMap } from '@/components/LiveRunMap';
 import { RouteThumbSvg } from '@/components/RouteThumbSvg';
 import { downloadRunCardPng, formatDuration, formatPace, type GpsPoint } from '@/lib/runCard';
-import { cardVariants, EASE_ASCEND, pageVariants, SPRING_SHEET, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
+import { cardVariants, EASE_ASCEND, pageVariants, slideHorizontalVariants, SPRING_SHEET, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
 import type { SharedProps } from '@/types/ascend';
 
 interface RunRecord {
@@ -60,6 +60,13 @@ function RunTrackerContent({ runs, stats }: Props) {
     const weightKg = props.profile?.current_weight_kg ?? 75;
 
     const [mode, setMode] = useState<'gps' | 'manual' | 'history'>('gps');
+    const [modeDir, setModeDir] = useState(1);
+
+    const switchRunMode = (next: 'gps' | 'manual' | 'history') => {
+        const order = { gps: 0, manual: 1, history: 2 };
+        setModeDir(order[next] >= order[mode] ? 1 : -1);
+        setMode(next);
+    };
     const [activityType, setActivityType] = useState<'run' | 'walk' | 'cycle' | 'trail'>('run');
     const [trackingState, setTrackingState] = useState<'idle' | 'running' | 'paused'>('idle');
 
@@ -378,7 +385,7 @@ function RunTrackerContent({ runs, stats }: Props) {
                 ).map(([k, label]) => (
                     <button
                         key={k}
-                        onClick={() => setMode(k)}
+                        onClick={() => switchRunMode(k)}
                         className={`relative h-9 cursor-pointer rounded-lg font-mono text-[11px] font-semibold transition-colors ${
                             mode === k ? 'text-[#09090B]' : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
                         }`}
@@ -395,17 +402,18 @@ function RunTrackerContent({ runs, stats }: Props) {
                 ))}
             </div>
 
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" custom={modeDir}>
                 {/* ========================================================= */}
                 {/* MODE 1: LIVE GPS TRACKER                                  */}
                 {/* ========================================================= */}
                 {mode === 'gps' && (
                     <motion.div
                         key="run-gps"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.25, ease: EASE_ASCEND }}
+                        custom={modeDir}
+                        variants={slideHorizontalVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
                         className="space-y-3.5"
                     >
                         {/* Dark Street Map with Live GPS Route Polyline */}
@@ -421,20 +429,26 @@ function RunTrackerContent({ runs, stats }: Props) {
                             </div>
                         )}
 
-                        {/* Activity Type Pills (locked while active) */}
+                        {/* Activity Type Pills (locked while active) with spring pill */}
                         {trackingState === 'idle' && (
-                            <div className="grid grid-cols-4 gap-1.5">
+                            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[#27272A] bg-[#111114] p-1">
                                 {(['run', 'walk', 'cycle', 'trail'] as const).map((t) => (
                                     <button
                                         key={t}
+                                        type="button"
                                         onClick={() => setActivityType(t)}
-                                        className={`h-9 cursor-pointer rounded-xl border font-mono text-[10.5px] font-semibold uppercase transition-colors ${
-                                            activityType === t
-                                                ? 'border-[#FAFAFA] bg-[#18181B] text-[#FAFAFA]'
-                                                : 'border-[#27272A] bg-[#111114] text-[#71717A]'
+                                        className={`relative h-8 cursor-pointer rounded-xl font-mono text-[10.5px] font-semibold uppercase transition-colors ${
+                                            activityType === t ? 'text-[#FAFAFA]' : 'text-[#71717A] hover:text-[#D4D4D8]'
                                         }`}
                                     >
-                                        {t}
+                                        {activityType === t && (
+                                            <motion.span
+                                                layoutId="run-activity-pill"
+                                                transition={SPRING_SNAPPY}
+                                                className="absolute inset-0 rounded-xl border border-[#FAFAFA]/80 bg-[#18181B]"
+                                            />
+                                        )}
+                                        <span className="relative z-10">{t}</span>
                                     </button>
                                 ))}
                             </div>
@@ -559,9 +573,11 @@ function RunTrackerContent({ runs, stats }: Props) {
                 {mode === 'manual' && (
                     <motion.form
                         key="run-manual"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
+                        custom={modeDir}
+                        variants={slideHorizontalVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
                         onSubmit={submitManual}
                         className="space-y-3.5 rounded-2xl border border-[#27272A] bg-[#111114] p-5"
                     >
@@ -664,9 +680,11 @@ function RunTrackerContent({ runs, stats }: Props) {
                 {mode === 'history' && (
                     <motion.div
                         key="run-history"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
+                        custom={modeDir}
+                        variants={slideHorizontalVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
                         className="space-y-2.5"
                     >
                         {runs.length === 0 ? (

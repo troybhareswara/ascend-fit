@@ -1,12 +1,33 @@
 import React from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, KeyRound, LogOut, Navigation, Sparkles, UserCog } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronDown, KeyRound, LogOut, Navigation, Sparkles, UserCog } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { cardVariants, pageVariants, TACTILE_TAP } from '@/lib/motion';
 import type { SharedProps } from '@/types/ascend';
 
-function SettingsContent() {
+interface RoutineOption {
+    id: number;
+    name: string;
+    muscles_summary: string;
+}
+
+interface SettingsProps {
+    routines: RoutineOption[];
+    weeklySchedule: Record<string, string>;
+}
+
+const WEEKDAYS: { key: string; short: string; full: string }[] = [
+    { key: '1', short: 'MON', full: 'Monday' },
+    { key: '2', short: 'TUE', full: 'Tuesday' },
+    { key: '3', short: 'WED', full: 'Wednesday' },
+    { key: '4', short: 'THU', full: 'Thursday' },
+    { key: '5', short: 'FRI', full: 'Friday' },
+    { key: '6', short: 'SAT', full: 'Saturday' },
+    { key: '7', short: 'SUN', full: 'Sunday' },
+];
+
+function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) {
     const { props } = usePage<SharedProps>();
     const user = props.auth.user;
     const profile = props.profile;
@@ -17,6 +38,32 @@ function SettingsContent() {
         gemini_vision_model: integrations?.gemini_vision_model ?? '',
         gemini_chat_model: integrations?.gemini_chat_model ?? '',
     });
+
+    const scheduleForm = useForm<{ gym_schedule: Record<string, string> }>({
+        gym_schedule: {
+            '1': weeklySchedule['1'] ?? 'rest',
+            '2': weeklySchedule['2'] ?? 'rest',
+            '3': weeklySchedule['3'] ?? 'rest',
+            '4': weeklySchedule['4'] ?? 'rest',
+            '5': weeklySchedule['5'] ?? 'rest',
+            '6': weeklySchedule['6'] ?? 'rest',
+            '7': weeklySchedule['7'] ?? 'rest',
+        },
+    });
+
+    const activeGymDaysCount = Object.values(scheduleForm.data.gym_schedule).filter((v) => v !== 'rest').length;
+
+    const setDayRoutine = (dayKey: string, value: string) => {
+        scheduleForm.setData('gym_schedule', {
+            ...scheduleForm.data.gym_schedule,
+            [dayKey]: value,
+        });
+    };
+
+    const saveSchedule = (e: React.FormEvent) => {
+        e.preventDefault();
+        scheduleForm.post('/settings/schedule', { preserveScroll: true });
+    };
 
     const saveGemini = (e: React.FormEvent) => {
         e.preventDefault();
@@ -69,6 +116,97 @@ function SettingsContent() {
                     Edit
                 </Link>
             </motion.section>
+
+            {/* Custom Weekly Routine Schedule (Per-Day Routine Assignment) */}
+            <motion.form
+                id="schedule"
+                variants={cardVariants}
+                onSubmit={saveSchedule}
+                className="space-y-3 rounded-2xl border border-[#27272A] bg-[#111114] p-4 sm:p-5"
+            >
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <CalendarDays className="h-4 w-4 text-[#FAFAFA]" />
+                        <span className="font-mono text-[10.5px] font-semibold tracking-widest text-[#FAFAFA]">
+                            WEEKLY ROUTINE SCHEDULE
+                        </span>
+                    </div>
+                    <span className="font-mono text-[10px] font-semibold text-[#A1A1AA] tabular-nums">
+                        {activeGymDaysCount} gym · {7 - activeGymDaysCount} rest
+                    </span>
+                </div>
+                <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                    Assign any of your routines to specific days of the week. Today and Calendar automatically load each day&apos;s planned workout.
+                </p>
+
+                <div className="space-y-2">
+                    {WEEKDAYS.map((day) => {
+                        const val = scheduleForm.data.gym_schedule[day.key] ?? 'rest';
+                        const isGymDay = val !== 'rest';
+                        return (
+                            <div
+                                key={day.key}
+                                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 transition-colors ${
+                                    isGymDay
+                                        ? 'border-[#3F3F46] bg-[#18181B]/70'
+                                        : 'border-[#27272A] bg-[#09090B]'
+                                }`}
+                            >
+                                <span
+                                    className={`flex h-8 w-11 shrink-0 items-center justify-center rounded-lg font-mono text-[10px] font-bold tracking-wider ${
+                                        isGymDay
+                                            ? 'bg-[#FAFAFA] text-[#09090B]'
+                                            : 'border border-[#27272A] bg-[#111114] text-[#71717A]'
+                                    }`}
+                                >
+                                    {day.short}
+                                </span>
+
+                                <div className="relative flex-1">
+                                    <select
+                                        aria-label={`${day.full} routine`}
+                                        value={val}
+                                        onChange={(e) => setDayRoutine(day.key, e.target.value)}
+                                        className={`h-9 w-full cursor-pointer appearance-none rounded-lg bg-transparent pr-8 pl-2 text-xs font-medium focus:outline-none ${
+                                            isGymDay ? 'text-[#FAFAFA]' : 'text-[#71717A]'
+                                        }`}
+                                    >
+                                        <option value="rest" className="bg-[#111114] text-[#A1A1AA]">
+                                            Rest Day
+                                        </option>
+                                        {routines.map((rt) => (
+                                            <option key={rt.id} value={String(rt.id)} className="bg-[#111114] text-[#FAFAFA]">
+                                                {rt.name}
+                                            </option>
+                                        ))}
+                                        <option value="quick" className="bg-[#111114] text-[#FAFAFA]">
+                                            Quick Workout (Freeform)
+                                        </option>
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                    <Link
+                        href="/train"
+                        className="font-mono text-[10.5px] font-medium text-[#A1A1AA] underline decoration-[#3F3F46] underline-offset-4 hover:text-[#FAFAFA]"
+                    >
+                        Manage Routines
+                    </Link>
+                    <motion.button
+                        whileTap={TACTILE_TAP}
+                        type="submit"
+                        disabled={scheduleForm.processing}
+                        className="h-10 cursor-pointer rounded-xl bg-[#FAFAFA] px-4 text-xs font-semibold text-[#09090B] disabled:opacity-50"
+                    >
+                        {scheduleForm.processing ? 'Saving...' : 'Save Schedule'}
+                    </motion.button>
+                </div>
+            </motion.form>
 
             {/* Gemini AI Engine (BYOK + Auto-Detect Account Models) */}
             <motion.form
@@ -182,7 +320,7 @@ function SettingsContent() {
                 </div>
             </motion.form>
 
-            {/* Built-in Ascend GPS Run Tracker Card (Free, No Paid Strava API) */}
+            {/* Built-in Ascend GPS Run Tracker Card */}
             <motion.section
                 variants={cardVariants}
                 className="space-y-3 rounded-2xl border border-[#27272A] bg-[#111114] p-4 sm:p-5"
@@ -199,7 +337,7 @@ function SettingsContent() {
                     </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#A1A1AA]">
-                    Built-in GPS route tracing, Haversine distance, live pace &amp; km splits, dark street map, and auto calorie sync to Fuel &amp; Calendar — zero third-party API fees.
+                    Built-in GPS route tracing, Haversine distance, live pace &amp; km splits, Obsidian Google Maps, and auto calorie sync to Fuel &amp; Calendar — zero third-party API fees.
                 </p>
                 <Link
                     href="/train/run"
@@ -213,12 +351,12 @@ function SettingsContent() {
     );
 }
 
-export default function SettingsPage() {
+export default function SettingsPage(props: SettingsProps) {
     return (
         <>
             <Head title="Settings" />
             <AppLayout activeTab="settings">
-                <SettingsContent />
+                <SettingsContent {...props} />
             </AppLayout>
         </>
     );

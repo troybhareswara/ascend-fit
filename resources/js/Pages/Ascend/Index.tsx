@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { MuscleMapSvg, type MuscleStat } from '@/components/MuscleMapSvg';
-import { cardVariants, EASE_ASCEND, pageVariants, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
+import { cardVariants, EASE_ASCEND, pageVariants, slideHorizontalVariants, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
 import type { SharedProps } from '@/types/ascend';
 
 interface CalendarDay {
@@ -12,6 +12,8 @@ interface CalendarDay {
     day_num: number;
     dow?: string;
     is_today: boolean;
+    is_scheduled_gym?: boolean;
+    scheduled_routine_name?: string | null;
     has_gym: boolean;
     has_strava: boolean;
     photos_count?: number;
@@ -19,6 +21,18 @@ interface CalendarDay {
     strava: { name: string; sport_type: string; distance_km: number; calories: number }[];
     calories: number;
     protein_g: number;
+}
+
+interface HeatmapCell {
+    date: string;
+    label: string;
+    in_year: boolean;
+    is_today: boolean;
+    is_scheduled_gym?: boolean;
+    level: number;
+    volume_kg: number;
+    sessions_count: number;
+    summary: string | null;
 }
 
 interface Props {
@@ -31,9 +45,27 @@ interface Props {
     calendar: {
         month_label: string;
         month_param: string;
+        gym_days?: number[];
         week: CalendarDay[];
         month_days: (CalendarDay | null)[];
-        heatmap: { date: string; level: number; volume_kg: number }[];
+        heatmap: HeatmapCell[];
+        year_heatmap: {
+            year: number;
+            months: {
+                month: number;
+                label: string;
+                leading_blanks: number;
+                active_count: number;
+                days: HeatmapCell[];
+            }[];
+            weeks: HeatmapCell[][];
+            month_markers: { label: string; col: number }[];
+            available_years: number[];
+            total_sessions: number;
+            total_tonnage: number;
+            active_days: number;
+            total_prs: number;
+        };
         all_time: {
             total_workouts: number;
             total_tonnage: number;
@@ -53,10 +85,21 @@ const HEAT_LEVELS = ['#18181B', '#27272A', '#52525B', '#A1A1AA', '#FAFAFA'];
 function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGoals, proofPhotos }: Props) {
     const { props } = usePage<SharedProps>();
     const [tab, setTab] = useState<'muscles' | 'calendar' | 'goals'>(initialTab || 'muscles');
+    const [tabDir, setTabDir] = useState(1);
+    const [yearDir, setYearDir] = useState(1);
     const [selectedMuscle, setSelectedMuscle] = useState('chest');
+
+    const switchMainTab = (next: 'muscles' | 'calendar' | 'goals') => {
+        const order = { muscles: 0, calendar: 1, goals: 2 };
+        setTabDir(order[next] >= order[tab] ? 1 : -1);
+        setTab(next);
+    };
     const [calMode, setCalMode] = useState<'week' | 'month' | 'year' | 'all'>('month');
     const [selectedDay, setSelectedDay] = useState<CalendarDay | null>(
         () => calendar.month_days.find((d) => d?.is_today) ?? calendar.week[calendar.week.length - 1] ?? null
+    );
+    const [selectedHeatCell, setSelectedHeatCell] = useState<HeatmapCell | null>(
+        () => calendar.heatmap.find((c) => c.is_today) ?? calendar.heatmap.find((c) => c.sessions_count > 0) ?? null
     );
     const [addingGoal, setAddingGoal] = useState(false);
 
@@ -74,6 +117,19 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
 
     const switchMuscleRange = (range: 'week' | 'month' | 'year' | 'all') => {
         router.get('/ascend', { tab: 'muscles', range }, { preserveState: true, preserveScroll: true });
+    };
+
+    const switchHeatmapYear = (year: number) => {
+        setYearDir(year >= calendar.year_heatmap.year ? 1 : -1);
+        router.get(
+            '/ascend',
+            { tab: 'calendar', year, month: calendar.month_param },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onSuccess: () => setSelectedHeatCell(null),
+            }
+        );
     };
 
     // Weight SVG polyline points
@@ -107,7 +163,7 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                     ).map(([k, label]) => (
                         <button
                             key={k}
-                            onClick={() => setTab(k)}
+                            onClick={() => switchMainTab(k)}
                             className={`relative h-8 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors ${
                                 tab === k ? 'text-[#09090B]' : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
                             }`}
@@ -125,17 +181,18 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                 </div>
             </motion.header>
 
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" custom={tabDir}>
                 {/* ========================================================= */}
                 {/* TAB A: INTERACTIVE MUSCLE MAP (%)                         */}
                 {/* ========================================================= */}
                 {tab === 'muscles' && (
                     <motion.div
                         key="tab-muscles"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.26, ease: EASE_ASCEND }}
+                        custom={tabDir}
+                        variants={slideHorizontalVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
                         className="space-y-3.5"
                     >
                         {/* Range Filter Pills */}
@@ -280,14 +337,15 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                 {tab === 'calendar' && (
                     <motion.div
                         key="tab-calendar"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.26, ease: EASE_ASCEND }}
+                        custom={tabDir}
+                        variants={slideHorizontalVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
                         className="space-y-3.5"
                     >
-                        {/* Period Switcher */}
-                        <div className="grid grid-cols-4 gap-1.5">
+                        {/* Period Switcher with spring sliding pill */}
+                        <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[#27272A] bg-[#111114] p-1">
                             {(
                                 [
                                     ['week', 'Week'],
@@ -299,13 +357,18 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                                 <button
                                     key={m}
                                     onClick={() => setCalMode(m)}
-                                    className={`h-9 cursor-pointer rounded-xl border font-mono text-[11px] font-semibold transition-colors ${
-                                        calMode === m
-                                            ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
-                                            : 'border-[#27272A] bg-[#111114] text-[#A1A1AA]'
+                                    className={`relative h-9 cursor-pointer rounded-xl font-mono text-[11px] font-semibold transition-colors ${
+                                        calMode === m ? 'text-[#09090B]' : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
                                     }`}
                                 >
-                                    {label}
+                                    {calMode === m && (
+                                        <motion.span
+                                            layoutId="cal-mode-pill"
+                                            transition={SPRING_SNAPPY}
+                                            className="absolute inset-0 rounded-xl bg-[#FAFAFA]"
+                                        />
+                                    )}
+                                    <span className="relative z-10">{label}</span>
                                 </button>
                             ))}
                         </div>
@@ -338,8 +401,12 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                                                     <span className="font-medium text-[#FC4C02]">
                                                         Cardio · {day.strava[0].name}
                                                     </span>
+                                                ) : day.is_scheduled_gym ? (
+                                                    <span className="font-mono text-[11px] text-[#A1A1AA]">
+                                                        Scheduled · {day.scheduled_routine_name ?? 'Gym Day'}
+                                                    </span>
                                                 ) : (
-                                                    <span className="text-[#71717A]">Rest Day</span>
+                                                    <span className="text-[#71717A]">Planned Rest Day</span>
                                                 )}
                                             </div>
                                         </div>
@@ -399,6 +466,15 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                                                     {day.has_strava && (
                                                         <span className="h-1.5 w-1.5 rounded-full bg-[#FC4C02]" />
                                                     )}
+                                                    {!day.has_gym && !day.has_strava && day.is_scheduled_gym && (
+                                                        <span
+                                                            className={`h-1.5 w-1.5 rounded-full border ${
+                                                                selectedDay?.date === day.date
+                                                                    ? 'border-[#09090B]/50'
+                                                                    : 'border-[#52525B]'
+                                                            }`}
+                                                        />
+                                                    )}
                                                     {(day.photos_count ?? 0) > 0 && (
                                                         <Camera className="h-2.5 w-2.5 opacity-75" />
                                                     )}
@@ -416,7 +492,9 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                                                 {selectedDay.date} ·{' '}
                                                 {selectedDay.workouts[0]?.name ??
                                                     selectedDay.strava[0]?.name ??
-                                                    'Rest Day'}
+                                                    (selectedDay.is_scheduled_gym
+                                                        ? `Scheduled: ${selectedDay.scheduled_routine_name ?? 'Gym Day'}`
+                                                        : 'Planned Rest Day')}
                                             </span>
                                             <span className="font-mono text-[10px] text-[#A1A1AA]">
                                                 {selectedDay.calories > 0 ? `${selectedDay.calories} kcal` : 'No meals'}
@@ -433,29 +511,132 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                             </section>
                         )}
 
-                        {/* Year Monochrome Heatmap (always shown in Year & All-Time & Month preview) */}
-                        <section className="rounded-2xl border border-[#27272A] bg-[#111114] p-4">
-                            <div className="mb-2.5 flex items-center justify-between">
-                                <span className="font-mono text-[10px] font-semibold tracking-widest text-[#A1A1AA]">
-                                    ACTIVITY HEATMAP (LAST 6 MONTHS)
-                                </span>
+                        {/* Full-Year Aesthetic 365-Day Heatmap (2026, 2027, 2028...) */}
+                        <section className="space-y-3 rounded-2xl border border-[#27272A] bg-[#111114] p-4">
+                            {/* Year Selector Header */}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <div className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
+                                        ANNUAL CONSISTENCY HEATMAP
+                                    </div>
+                                    <div className="mt-0.5 font-mono text-xs text-[#A1A1AA] tabular-nums">
+                                        {calendar.year_heatmap.total_sessions} sessions ·{' '}
+                                        {calendar.year_heatmap.total_tonnage} tons ·{' '}
+                                        {calendar.year_heatmap.active_days} active days
+                                    </div>
+                                </div>
+
+                                <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[#27272A] bg-[#09090B] p-0.5">
+                                    <button
+                                        type="button"
+                                        aria-label="Previous year"
+                                        onClick={() => switchHeatmapYear(calendar.year_heatmap.year - 1)}
+                                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-[#18181B] hover:text-[#FAFAFA]"
+                                    >
+                                        <ChevronLeft className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span className="min-w-[48px] text-center font-mono text-[11px] font-bold text-[#FAFAFA] tabular-nums">
+                                        {calendar.year_heatmap.year}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        aria-label="Next year"
+                                        onClick={() => switchHeatmapYear(calendar.year_heatmap.year + 1)}
+                                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-[#18181B] hover:text-[#FAFAFA]"
+                                    >
+                                        <ChevronRight className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* All 12 Months Visible At Once with Directional Year Slide */}
+                            <AnimatePresence mode="wait" custom={yearDir}>
+                                <motion.div
+                                    key={calendar.year_heatmap.year}
+                                    custom={yearDir}
+                                    variants={slideHorizontalVariants}
+                                    initial="initial"
+                                    animate="animate"
+                                    exit="exit"
+                                    className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5"
+                                >
+                                    {calendar.year_heatmap.months.map((m) => (
+                                        <div
+                                            key={m.month}
+                                            className="rounded-xl border border-[#27272A]/80 bg-[#09090B] p-2"
+                                        >
+                                            <div className="mb-1.5 flex items-center justify-between">
+                                                <span className="font-mono text-[9.5px] font-bold tracking-wider text-[#D4D4D8]">
+                                                    {m.label}
+                                                </span>
+                                                {m.active_count > 0 && (
+                                                    <span className="font-mono text-[8.5px] font-semibold text-[#71717A] tabular-nums">
+                                                        {m.active_count}d
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="grid grid-cols-7 gap-[2.5px]">
+                                                {Array.from({ length: m.leading_blanks }).map((_, bIdx) => (
+                                                    <div key={`b-${m.month}-${bIdx}`} className="aspect-square w-full" />
+                                                ))}
+                                                {m.days.map((cell) => (
+                                                    <button
+                                                        key={cell.date}
+                                                        type="button"
+                                                        onClick={() => setSelectedHeatCell(cell)}
+                                                        title={`${cell.label}${cell.summary ? ` · ${cell.summary}` : ''}`}
+                                                        style={{ backgroundColor: HEAT_LEVELS[cell.level] }}
+                                                        className={`aspect-square w-full cursor-pointer rounded-[2px] transition-transform hover:scale-125 ${
+                                                            selectedHeatCell?.date === cell.date
+                                                                ? 'ring-1 ring-[#FAFAFA]'
+                                                                : cell.is_today
+                                                                  ? 'ring-1 ring-[#22C55E]'
+                                                                  : cell.level === 4
+                                                                    ? 'shadow-[0_0_5px_rgba(250,250,250,0.45)]'
+                                                                    : ''
+                                                        }`}
+                                                    />
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </motion.div>
+                            </AnimatePresence>
+
+                            {/* Footer Legend + Tapped Day Detail */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#27272A]/80 pt-2.5">
+                                <div className="font-mono text-[10px] text-[#A1A1AA]">
+                                    {selectedHeatCell ? (
+                                        <span>
+                                            <strong className="text-[#FAFAFA]">{selectedHeatCell.label}</strong>
+                                            {' · '}
+                                            {selectedHeatCell.summary
+                                                ? `${selectedHeatCell.summary}${
+                                                      selectedHeatCell.volume_kg > 0
+                                                          ? ` (${selectedHeatCell.volume_kg.toLocaleString()} kg)`
+                                                          : ''
+                                                  }`
+                                                : selectedHeatCell.is_scheduled_gym
+                                                  ? 'Scheduled Gym Day'
+                                                  : 'Rest Day'}
+                                        </span>
+                                    ) : (
+                                        <span>Tap any square to inspect day details</span>
+                                    )}
+                                </div>
+
                                 <div className="flex items-center gap-1 font-mono text-[9px] text-[#71717A]">
                                     <span>Less</span>
-                                    {HEAT_LEVELS.slice(1).map((c) => (
-                                        <span key={c} style={{ backgroundColor: c }} className="h-2.5 w-2.5 rounded-[2px]" />
+                                    {HEAT_LEVELS.map((c) => (
+                                        <span
+                                            key={c}
+                                            style={{ backgroundColor: c }}
+                                            className="h-2.5 w-2.5 rounded-[2px] border border-[#27272A]"
+                                        />
                                     ))}
                                     <span className="text-[#FAFAFA]">More</span>
                                 </div>
-                            </div>
-                            <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
-                                {calendar.heatmap.map((cell) => (
-                                    <div
-                                        key={cell.date}
-                                        title={`${cell.date}: ${Math.round(cell.volume_kg)} kg`}
-                                        style={{ backgroundColor: HEAT_LEVELS[cell.level] }}
-                                        className="h-3 w-3 rounded-[2.5px]"
-                                    />
-                                ))}
                             </div>
                         </section>
 
@@ -484,10 +665,11 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                 {tab === 'goals' && (
                     <motion.div
                         key="tab-goals"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.26, ease: EASE_ASCEND }}
+                        custom={tabDir}
+                        variants={slideHorizontalVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
                         className="space-y-4"
                     >
                         {/* Weight Trend Card */}

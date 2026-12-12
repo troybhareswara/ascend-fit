@@ -83,10 +83,12 @@ Route::middleware('auth')->group(function () {
             ->middleware('throttle:ai')
             ->name('ai.ask');
 
-        // Settings (Gemini BYOK Auto-Detect & Native GPS Run Tracker)
+        // Settings (Gemini BYOK Auto-Detect, Training Schedule & Native GPS Run Tracker)
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
         Route::post('/settings/gemini', [SettingsController::class, 'saveGemini'])
             ->middleware('throttle:ai')
             ->name('settings.gemini');
+        Route::post('/settings/schedule', [SettingsController::class, 'saveSchedule'])
+            ->name('settings.schedule');
     });
 });

@@ -133,12 +133,30 @@ class AnalyticsService
     }
 
     /**
-     * Build multi-range Workout Calendar (Week, Month, Year 365-day heatmap, All-Time stats).
+     * Build multi-range Workout Calendar (Week, Month, Full-Year 365-day heatmap per year, All-Time stats).
      */
-    public function getCalendarData(User $user, ?string $monthStr = null): array
+    public function getCalendarData(User $user, ?string $monthStr = null, ?int $year = null): array
     {
         $now = Carbon::now();
         $monthDate = $monthStr ? Carbon::parse($monthStr.'-01') : $now->copy()->startOfMonth();
+        $selectedYear = $year ? max(2024, min(2035, $year)) : (int) $now->year;
+        $routineNamesById = $user->routines()->pluck('name', 'id')->all();
+        $scheduleMap = $user->profile
+            ? $user->profile->weeklyScheduleMap(array_keys($routineNamesById))
+            : [1 => null, 2 => null, 3 => null, 4 => null, 5 => null, 6 => null, 7 => null];
+        $gymDays = $user->profile?->preferredGymDays() ?? [1, 2, 4, 5];
+
+        $resolveScheduledName = static function (int $isoDay) use ($scheduleMap, $routineNamesById): ?string {
+            $val = $scheduleMap[$isoDay] ?? null;
+            if ($val === 'quick') {
+                return 'Quick Workout';
+            }
+            if (is_int($val)) {
+                return $routineNamesById[$val] ?? 'Gym Session';
+            }
+
+            return null;
+        };
 
         $allWorkouts = $user->workouts()
             ->withCount('photos')
@@ -154,8 +172,10 @@ class AnalyticsService
 
         // Index by date string
         $daysMap = [];
+        $dataYears = [];
         foreach ($allWorkouts as $w) {
             $d = $w->started_at->toDateString();
+            $dataYears[(int) $w->started_at->year] = true;
             $daysMap[$d]['workouts'][] = [
                 'id' => $w->id,
                 'name' => $w->name,
@@ -167,6 +187,7 @@ class AnalyticsService
         }
         foreach ($allStrava as $sa) {
             $d = $sa->started_at->toDateString();
+            $dataYears[(int) $sa->started_at->year] = true;
             $daysMap[$d]['strava'][] = [
                 'name' => $sa->name,
                 'sport_type' => $sa->sport_type,
@@ -176,6 +197,7 @@ class AnalyticsService
         }
         foreach ($allRuns as $run) {
             $d = $run->started_at->toDateString();
+            $dataYears[(int) $run->started_at->year] = true;
             $daysMap[$d]['strava'][] = [
                 'name' => sprintf('%s (%.2f km)', $run->title, $run->distance_km),
                 'sport_type' => ucfirst($run->activity_type),
@@ -197,6 +219,8 @@ class AnalyticsService
                 'dow' => strtoupper(substr($day->format('D'), 0, 1)),
                 'day_num' => (int) $day->format('j'),
                 'is_today' => $day->isToday(),
+                'is_scheduled_gym' => in_array($day->dayOfWeekIso, $gymDays, true),
+                'scheduled_routine_name' => $resolveScheduledName($day->dayOfWeekIso),
                 'has_gym' => ! empty($entry['workouts']),
                 'has_strava' => ! empty($entry['strava']),
                 'workouts' => $entry['workouts'] ?? [],
@@ -224,6 +248,8 @@ class AnalyticsService
                 'date' => $key,
                 'day_num' => $d,
                 'is_today' => $day->isToday(),
+                'is_scheduled_gym' => in_array($day->dayOfWeekIso, $gymDays, true),
+                'scheduled_routine_name' => $resolveScheduledName($day->dayOfWeekIso),
                 'has_gym' => ! empty($entry['workouts']),
                 'has_strava' => ! empty($entry['strava']),
                 'photos_count' => $photoCount,
@@ -234,32 +260,119 @@ class AnalyticsService
             ];
         }
 
-        // Year 365-day heatmap (last 28 weeks = 196 days compact on mobile + full year count)
-        $heatmap = [];
-        $heatStart = $now->copy()->subDays(181)->startOfWeek();
-        $cursor = $heatStart->copy();
-        while ($cursor->lte($now)) {
-            $key = $cursor->toDateString();
-            $entry = $daysMap[$key] ?? [];
-            $vol = collect($entry['workouts'] ?? [])->sum('volume_kg');
-            $level = 0;
-            if ($vol > 15000) {
-                $level = 4;
-            } elseif ($vol > 9000) {
-                $level = 3;
-            } elseif ($vol > 3000) {
-                $level = 2;
-            } elseif (! empty($entry['workouts']) || ! empty($entry['strava'])) {
-                $level = 1;
-            }
+        // Full-Year GitHub-Style 365/366-Day Heatmap (Jan 1 – Dec 31 of $selectedYear)
+        $jan1 = Carbon::create($selectedYear, 1, 1);
+        $dec31 = Carbon::create($selectedYear, 12, 31);
+        $gridStart = $jan1->copy()->startOfWeek(); // Monday of Week 1
+        $gridEnd = $dec31->copy()->endOfWeek();     // Sunday of last week
 
-            $heatmap[] = [
-                'date' => $key,
-                'level' => $level,
-                'volume_kg' => (float) $vol,
-            ];
-            $cursor->addDay();
+        $heatmap = [];
+        $heatmapWeeks = [];
+        $monthMarkers = [];
+        $seenMonths = [];
+
+        $yearSessions = 0;
+        $yearTonnageKg = 0.0;
+        $yearActiveDays = 0;
+        $yearPrs = 0;
+
+        $cursor = $gridStart->copy();
+        $weekCol = 0;
+        while ($cursor->lte($gridEnd)) {
+            $weekCells = [];
+            for ($row = 0; $row < 7; $row++) {
+                $inYear = (int) $cursor->year === $selectedYear;
+                $key = $cursor->toDateString();
+
+                if ($inYear && ! isset($seenMonths[$cursor->month])) {
+                    $seenMonths[$cursor->month] = true;
+                    $monthMarkers[] = [
+                        'label' => $cursor->format('M'),
+                        'col' => $weekCol,
+                    ];
+                }
+
+                $entry = $inYear ? ($daysMap[$key] ?? []) : [];
+                $workouts = $entry['workouts'] ?? [];
+                $cardio = $entry['strava'] ?? [];
+                $vol = (float) collect($workouts)->sum('volume_kg');
+                $sessionsCount = count($workouts) + count($cardio);
+
+                $level = 0;
+                if ($inYear) {
+                    if ($vol > 15000) {
+                        $level = 4;
+                    } elseif ($vol > 9000) {
+                        $level = 3;
+                    } elseif ($vol > 3000) {
+                        $level = 2;
+                    } elseif ($sessionsCount > 0) {
+                        $level = 1;
+                    }
+
+                    if ($sessionsCount > 0) {
+                        $yearActiveDays++;
+                        $yearSessions += $sessionsCount;
+                        $yearTonnageKg += $vol;
+                        $yearPrs += (int) collect($workouts)->sum('pr_count');
+                    }
+                }
+
+                $names = array_merge(
+                    array_map(fn ($w) => $w['name'], $workouts),
+                    array_map(fn ($c) => $c['name'], $cardio)
+                );
+
+                $cell = [
+                    'date' => $key,
+                    'label' => $cursor->format('D, M j, Y'),
+                    'in_year' => $inYear,
+                    'is_today' => $cursor->isToday(),
+                    'is_scheduled_gym' => $inYear && in_array($cursor->dayOfWeekIso, $gymDays, true),
+                    'level' => $level,
+                    'volume_kg' => round($vol, 0),
+                    'sessions_count' => $sessionsCount,
+                    'summary' => ! empty($names) ? implode(' · ', $names) : null,
+                ];
+
+                $weekCells[] = $cell;
+                if ($inYear) {
+                    $heatmap[] = $cell;
+                }
+                $cursor->addDay();
+            }
+            $heatmapWeeks[] = $weekCells;
+            $weekCol++;
         }
+
+        // Group full-year cells cleanly into 12 calendar months (Jan–Dec) for zero-scroll mobile matrix
+        $cellsByDate = collect($heatmap)->keyBy('date');
+        $yearMonths = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $firstOfMonth = Carbon::create($selectedYear, $m, 1);
+            $monthCells = [];
+            for ($d = 1; $d <= $firstOfMonth->daysInMonth; $d++) {
+                $key = $firstOfMonth->copy()->day($d)->toDateString();
+                if ($cellsByDate->has($key)) {
+                    $monthCells[] = $cellsByDate->get($key);
+                }
+            }
+            $yearMonths[] = [
+                'month' => $m,
+                'label' => strtoupper($firstOfMonth->format('M')),
+                'leading_blanks' => $firstOfMonth->dayOfWeekIso - 1, // Mon=0 .. Sun=6
+                'active_count' => collect($monthCells)->where('sessions_count', '>', 0)->count(),
+                'days' => $monthCells,
+            ];
+        }
+
+        // Available years for quick year switching (current year + next 2 years, e.g. 2026, 2027, 2028 + any active past year)
+        $currentYear = (int) $now->year;
+        $availableYears = array_unique(array_merge(
+            array_keys($dataYears),
+            [$currentYear, $currentYear + 1, $currentYear + 2, $selectedYear]
+        ));
+        sort($availableYears);
 
         // All-Time Stats & Streak
         $activeDates = collect(array_keys($daysMap))->sort()->values();
@@ -271,9 +384,21 @@ class AnalyticsService
         return [
             'month_label' => $monthDate->format('F Y'),
             'month_param' => $monthDate->format('Y-m'),
+            'gym_days' => $gymDays,
             'week' => $weekDays,
             'month_days' => $monthDays,
             'heatmap' => $heatmap,
+            'year_heatmap' => [
+                'year' => $selectedYear,
+                'months' => $yearMonths,
+                'weeks' => $heatmapWeeks,
+                'month_markers' => $monthMarkers,
+                'available_years' => array_values($availableYears),
+                'total_sessions' => $yearSessions,
+                'total_tonnage' => round($yearTonnageKg / 1000, 1),
+                'active_days' => $yearActiveDays,
+                'total_prs' => $yearPrs,
+            ],
             'all_time' => [
                 'total_workouts' => $totalWorkouts,
                 'total_tonnage' => $totalTonnage,

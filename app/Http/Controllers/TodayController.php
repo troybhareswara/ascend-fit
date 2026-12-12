@@ -30,7 +30,24 @@ class TodayController extends Controller
         $muscles = $analytics->getMuscleMap($user, 'week')['muscles'];
         $lowestMuscle = collect($muscles)->sortBy('percentage')->first();
 
-        $nextRoutine = $user->routines()->withCount('exercises')->first();
+        $userRoutines = $user->routines()->withCount('exercises')->get();
+        $routineIds = $userRoutines->pluck('id')->all();
+        $scheduleMap = $user->profile
+            ? $user->profile->weeklyScheduleMap($routineIds)
+            : [1 => null, 2 => null, 3 => null, 4 => null, 5 => null, 6 => null, 7 => null];
+
+        $todayIso = Carbon::today()->dayOfWeekIso;
+        $todayAssignment = $scheduleMap[$todayIso] ?? null;
+        $isScheduledToday = $todayAssignment !== null;
+
+        if (is_int($todayAssignment)) {
+            $nextRoutine = $userRoutines->firstWhere('id', $todayAssignment) ?? $userRoutines->first();
+        } elseif ($todayAssignment === 'quick') {
+            $nextRoutine = null;
+        } else {
+            $nextRoutine = $userRoutines->first();
+        }
+
         $activeWorkout = $user->workouts()->whereNull('finished_at')->first();
 
         $recentWeights = $user->weightLogs()->latest('logged_date')->take(7)->get();
@@ -43,8 +60,12 @@ class TodayController extends Controller
             ? "{$proteinLeft}g protein left today · {$lowestMuscle['label']} at {$lowestMuscle['percentage']}% weekly target"
             : "{$proteinLeft}g protein left today · Ready to train";
 
+        $gymDays = $user->profile?->preferredGymDays() ?? [1, 2, 4, 5];
+
         return Inertia::render('Today/Index', [
             'todayDateLabel' => Carbon::today()->format('D, M j'),
+            'isScheduledToday' => $isScheduledToday,
+            'gymDays' => $gymDays,
             'fuel' => [
                 'calories' => (int) $meals->sum('calories'),
                 'protein_g' => round((float) $meals->sum('protein_g'), 1),

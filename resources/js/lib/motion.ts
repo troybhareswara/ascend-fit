@@ -50,3 +50,20 @@ export const cardVariants: Variants = {
 };
 
 export const TACTILE_TAP = { scale: 0.975 };
+
+export const slideHorizontalVariants: Variants = {
+    initial: (direction: number) => ({
+        opacity: 0,
+        x: direction >= 0 ? 22 : -22,
+    }),
+    animate: {
+        opacity: 1,
+        x: 0,
+        transition: { duration: 0.26, ease: EASE_ASCEND },
+    },
+    exit: (direction: number) => ({
+        opacity: 0,
+        x: direction >= 0 ? -18 : 18,
+        transition: { duration: 0.16, ease: 'easeIn' },
+    }),
+};
