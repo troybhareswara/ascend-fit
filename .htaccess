@@ -1,0 +1,8 @@
+# Hostinger Shared Hosting safeguard:
+# Blocks direct access if this Laravel folder sits inside public_html/ascend
+# and someone tries to open https://bhareswara.site/ascend/.env
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} !^ascend\.bhareswara\.site$ [NC]
+    RewriteRule ^ - [F,L]
+</IfModule>

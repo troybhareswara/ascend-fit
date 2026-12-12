@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.tsx';
+@source '../**/*.ts';
+
+@theme {
+    --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --color-canvas: #09090B;
+    --color-surface: #111114;
+    --color-elevated: #18181B;
+    --color-interactive: #202024;
+    --color-border-subtle: #27272A;
+    --color-border-strong: #3F3F46;
+    --color-text-primary: #FAFAFA;
+    --color-text-secondary: #A1A1AA;
+    --color-text-muted: #71717A;
+    --color-accent-success: #22C55E;
+    --color-accent-success-bg: #0E2618;
+    --color-accent-warning: #F59E0B;
+    --color-accent-warning-bg: #2A1F0B;
+    --color-accent-danger: #EF4444;
+    --color-accent-danger-bg: #2A1113;
+    --color-accent-strava: #FC4C02;
+}
+
+@layer base {
+    html {
+        color-scheme: dark;
+        background-color: #09090B;
+        color: #FAFAFA;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+        font-family: var(--font-sans);
+        overscroll-behavior-y: none;
+    }
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+.safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 14px);
+}
+
+.safe-top {
+    padding-top: max(env(safe-area-inset-top), 12px);
+}
+
+/* Subtle obsidian scrollbar */
+::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+::-webkit-scrollbar-track {
+    background: #09090B;
+}
+::-webkit-scrollbar-thumb {
+    background: #27272A;
+    border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #3F3F46;
+}
+
+.leaflet-container {
+    background: #09090B !important;
+    font-family: var(--font-mono) !important;
+}
