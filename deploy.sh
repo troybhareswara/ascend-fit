@@ -48,6 +48,13 @@ if ! grep -q '^APP_KEY=base64:' .env; then
   "$PHP_BIN" artisan key:generate --force
 fi
 
+if grep -q '^DB_CONNECTION=sqlite' .env && [ ! -f database/database.sqlite ]; then
+  echo "==> Creating SQLite database file..."
+  mkdir -p database
+  touch database/database.sqlite
+  chmod 664 database/database.sqlite
+fi
+
 echo "==> Running migrations & seeding exercise library..."
 "$PHP_BIN" artisan migrate --force
 "$PHP_BIN" artisan db:seed --class=AscendExerciseSeeder --force
