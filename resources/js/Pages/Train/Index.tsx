@@ -56,6 +56,7 @@ interface Props {
 function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exerciseLibrary }: Props) {
     const [showNewRoutine, setShowNewRoutine] = useState(false);
     const [editingRoutineId, setEditingRoutineId] = useState<number | null>(null);
+    const [deletingSession, setDeletingSession] = useState<WorkoutSummary | null>(null);
 
     const routineForm = useForm({
         name: '',
@@ -114,7 +115,7 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-[#FAFAFA]">Train</h1>
                     <p className="font-mono text-[10.5px] text-[#71717A]">
-                        Fast Volm-style logging · Progressive overload
+                        Fast Workout logging · Progressive overload
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -286,10 +287,24 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                     recentWorkouts.map((wk) => (
                         <div
                             key={wk.id}
-                            className="flex items-center justify-between rounded-2xl border border-[#27272A] bg-[#111114] px-4 py-3.5"
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-[#27272A] bg-[#111114] px-4 py-3.5 transition-colors hover:border-[#3F3F46]"
                         >
-                            <div>
-                                <div className="text-sm font-semibold text-[#FAFAFA]">{wk.name}</div>
+                            <Link href={`/train/active/${wk.id}`} className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="truncate text-sm font-semibold text-[#FAFAFA]">{wk.name}</span>
+                                    {wk.pr_count > 0 && (
+                                        <span className="inline-flex items-center gap-1 rounded-md bg-[#0E2618] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#22C55E]">
+                                            <Trophy className="h-2.5 w-2.5" />
+                                            {wk.pr_count} PR
+                                        </span>
+                                    )}
+                                    {wk.photos_count > 0 && (
+                                        <span className="inline-flex items-center gap-1 rounded-md bg-[#18181B] px-1.5 py-0.5 font-mono text-[9.5px] text-[#A1A1AA]">
+                                            <Camera className="h-2.5 w-2.5" />
+                                            {wk.photos_count}
+                                        </span>
+                                    )}
+                                </div>
                                 <div className="mt-0.5 font-mono text-[10.5px] text-[#A1A1AA] tabular-nums">
                                     {new Date(wk.started_at).toLocaleDateString('en-US', {
                                         weekday: 'short',
@@ -299,25 +314,83 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                                     · {Math.round(wk.duration_seconds / 60)}m ·{' '}
                                     {Math.round(wk.total_volume_kg).toLocaleString()} kg
                                 </div>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                {wk.pr_count > 0 && (
-                                    <span className="inline-flex items-center gap-1 rounded-md bg-[#0E2618] px-2 py-1 font-mono text-[10px] font-semibold text-[#22C55E]">
-                                        <Trophy className="h-3 w-3" />
-                                        {wk.pr_count} PR
-                                    </span>
-                                )}
-                                {wk.photos_count > 0 && (
-                                    <span className="inline-flex items-center gap-1 rounded-md bg-[#18181B] px-2 py-1 font-mono text-[10px] text-[#A1A1AA]">
-                                        <Camera className="h-3 w-3" />
-                                        {wk.photos_count}
-                                    </span>
-                                )}
+                            </Link>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <Link
+                                    href={`/train/active/${wk.id}`}
+                                    aria-label={`Edit ${wk.name}`}
+                                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[#27272A] bg-[#09090B] text-[#71717A] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                                >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={() => setDeletingSession(wk)}
+                                    aria-label={`Delete ${wk.name}`}
+                                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[#27272A] bg-[#09090B] text-[#71717A] transition-colors hover:border-[#EF4444]/50 hover:text-[#EF4444]"
+                                >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                </button>
                             </div>
                         </div>
                     ))
                 )}
             </motion.section>
+
+            {/* Delete Completed Session Confirmation Sheet */}
+            <AnimatePresence>
+                {deletingSession && (
+                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={() => setDeletingSession(null)}
+                            className="fixed inset-0 bg-black/80"
+                        />
+                        <motion.div
+                            initial={{ y: '100%' }}
+                            animate={{ y: 0 }}
+                            exit={{ y: '100%' }}
+                            transition={SPRING_SHEET}
+                            className="safe-bottom relative z-10 w-full max-w-sm space-y-4 rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
+                        >
+                            <div>
+                                <div className="font-mono text-[10px] font-semibold tracking-widest text-[#EF4444]">
+                                    DELETE SESSION
+                                </div>
+                                <h3 className="mt-1 text-lg font-semibold text-[#FAFAFA]">
+                                    Delete &ldquo;{deletingSession.name}&rdquo;?
+                                </h3>
+                                <p className="mt-1 text-xs leading-relaxed text-[#A1A1AA]">
+                                    All sets, volume stats, and proof photos from this session will be permanently removed from your history and Muscle Map.
+                                </p>
+                            </div>
+                            <div className="flex gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setDeletingSession(null)}
+                                    className="h-12 flex-1 cursor-pointer rounded-xl border border-[#27272A] bg-[#18181B] text-xs font-semibold text-[#FAFAFA]"
+                                >
+                                    Cancel
+                                </button>
+                                <motion.button
+                                    whileTap={TACTILE_TAP}
+                                    type="button"
+                                    onClick={() => {
+                                        const id = deletingSession.id;
+                                        setDeletingSession(null);
+                                        router.delete(`/train/sessions/${id}`, { preserveScroll: true });
+                                    }}
+                                    className="h-12 flex-1 cursor-pointer rounded-xl bg-[#EF4444] text-xs font-semibold text-white"
+                                >
+                                    Delete Session
+                                </motion.button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
 
             {/* Create Custom Routine Sheet */}
             <AnimatePresence>
@@ -328,7 +401,7 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setShowNewRoutine(false)}
-                            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.form
                             initial={{ y: '100%' }}

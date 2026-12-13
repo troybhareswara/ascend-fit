@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Services\AnalyticsService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -15,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(AnalyticsService::class);
     }
 
     /**
@@ -23,6 +25,20 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (config('database.default') === 'sqlite') {
+            $dbPath = (string) config('database.connections.sqlite.database');
+            if ($dbPath !== '' && $dbPath !== ':memory:' && file_exists($dbPath)) {
+                try {
+                    DB::statement('PRAGMA journal_mode=WAL;');
+                    DB::statement('PRAGMA synchronous=NORMAL;');
+                    DB::statement('PRAGMA busy_timeout=5000;');
+                    DB::statement('PRAGMA temp_store=MEMORY;');
+                } catch (\Throwable) {
+                    // Fallback gracefully if host restricts SQLite PRAGMAs
+                }
+            }
+        }
+
         if (
             $this->app->environment('production')
             || str_starts_with((string) config('app.url'), 'https://')

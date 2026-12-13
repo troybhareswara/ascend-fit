@@ -660,10 +660,10 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                                 )}
 
                                                 <div className="relative z-10 flex w-full items-center justify-between font-mono text-[9.5px] text-[#D4D4D8]">
-                                                    <span className="rounded bg-black/55 px-2 py-0.5 backdrop-blur-xs">
+                                                    <span className="rounded bg-black/75 px-2 py-0.5">
                                                         {previewDataUrl ? 'PHOTO CAPTURED' : '1.0× · PHOTO'}
                                                     </span>
-                                                    <span className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-0.5 backdrop-blur-xs">
+                                                    <span className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-0.5">
                                                         <Zap className="h-3 w-3" /> AUTO
                                                     </span>
                                                 </div>
@@ -685,7 +685,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                                     <div className="relative z-10" />
                                                 )}
 
-                                                <div className="relative z-10 rounded-full border border-[#27272A] bg-[#09090B]/88 px-3.5 py-1.5 font-mono text-[10px] text-[#FAFAFA] backdrop-blur-md">
+                                                <div className="relative z-10 rounded-full border border-[#27272A] bg-[#09090B]/92 px-3.5 py-1.5 font-mono text-[10px] text-[#FAFAFA] shadow-md shadow-black/40">
                                                     {analyzing
                                                         ? 'Analyzing macros & micronutrients...'
                                                         : 'Frame entire plate · Keep spoon visible for scale'}
@@ -938,7 +938,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setManualOpen(false)}
-                            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}

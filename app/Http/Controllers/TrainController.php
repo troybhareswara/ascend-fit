@@ -8,6 +8,7 @@ use App\Models\RoutineExercise;
 use App\Models\Workout;
 use App\Models\WorkoutPhoto;
 use App\Models\WorkoutSet;
+use App\Services\AnalyticsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,10 @@ class TrainController extends Controller
                 ->with('photos')
                 ->take(8)
                 ->get(),
-            'recentRuns' => $user->runs()->take(4)->get(),
+            'recentRuns' => $user->runs()
+                ->select(['id', 'user_id', 'title', 'activity_type', 'started_at', 'distance_km', 'duration_seconds', 'avg_pace_sec_per_km', 'calories', 'elevation_gain_m', 'route_points'])
+                ->take(4)
+                ->get(),
             'exerciseLibrary' => Exercise::whereNull('user_id')
                 ->orWhere('user_id', $user->id)
                 ->orderBy('name')
@@ -258,6 +262,11 @@ class TrainController extends Controller
             'is_pr' => $isPr,
         ]);
 
+        if ($workout->finished_at !== null) {
+            $this->recalculateWorkoutTotals($workout);
+            AnalyticsService::forgetAiContextCache($request->user()->id);
+        }
+
         return response()->json($set->fresh('exercise'));
     }
 
@@ -265,6 +274,11 @@ class TrainController extends Controller
     {
         abort_unless($workout->user_id === $request->user()->id && $set->workout_id === $workout->id, 403);
         $set->delete();
+
+        if ($workout->finished_at !== null) {
+            $this->recalculateWorkoutTotals($workout);
+            AnalyticsService::forgetAiContextCache($request->user()->id);
+        }
 
         return response()->json(['deleted' => true]);
     }
@@ -296,29 +310,89 @@ class TrainController extends Controller
         return response()->json($photo);
     }
 
+    public function deletePhoto(Request $request, Workout $workout, WorkoutPhoto $photo): JsonResponse
+    {
+        abort_unless(
+            $workout->user_id === $request->user()->id && $photo->workout_id === $workout->id,
+            403
+        );
+
+        Storage::disk('public')->delete($photo->path);
+        $photo->delete();
+
+        return response()->json(['deleted' => true]);
+    }
+
     public function finish(Request $request, Workout $workout): RedirectResponse
     {
         abort_unless($workout->user_id === $request->user()->id, 403);
 
         $data = $request->validate([
+            'name' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $completedSets = $workout->sets()->where('completed', true)->get();
-        $totalVol = $completedSets
-            ->where('set_type', '!=', 'warmup')
-            ->sum(fn ($s) => (float) $s->weight_kg * (int) $s->reps);
-        $prs = $completedSets->where('is_pr', true)->count();
+        [$totalVol, $prs] = $this->computeWorkoutTotals($workout);
 
         $workout->update([
-            'finished_at' => now(),
-            'duration_seconds' => max(60, (int) $workout->started_at->diffInSeconds(now())),
+            'name' => ! empty($data['name']) ? trim($data['name']) : $workout->name,
+            'finished_at' => $workout->finished_at ?? now(),
+            'duration_seconds' => $workout->finished_at
+                ? max(60, (int) $workout->duration_seconds)
+                : max(60, (int) $workout->started_at->diffInSeconds(now())),
             'total_volume_kg' => round($totalVol, 1),
             'pr_count' => $prs,
             'notes' => $data['notes'] ?? $workout->notes,
         ]);
 
+        AnalyticsService::forgetAiContextCache($request->user()->id);
+
         return redirect()->route('train.index')->with('success', "Workout \"{$workout->name}\" complete · ".number_format($totalVol, 0).' kg volume!');
+    }
+
+    public function updateSession(Request $request, Workout $workout): RedirectResponse
+    {
+        abort_unless($workout->user_id === $request->user()->id, 403);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:480'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        [$totalVol, $prs] = $this->computeWorkoutTotals($workout);
+
+        $workout->update([
+            'name' => trim($data['name']),
+            'duration_seconds' => isset($data['duration_minutes'])
+                ? ((int) $data['duration_minutes']) * 60
+                : max(60, (int) $workout->duration_seconds),
+            'total_volume_kg' => round($totalVol, 1),
+            'pr_count' => $prs,
+            'notes' => $data['notes'] ?? null,
+        ]);
+
+        AnalyticsService::forgetAiContextCache($request->user()->id);
+
+        return redirect()->route('train.index')->with(
+            'success',
+            "Session \"{$workout->name}\" updated · ".number_format($totalVol, 0).' kg volume.'
+        );
+    }
+
+    public function deleteSession(Request $request, Workout $workout): RedirectResponse
+    {
+        abort_unless($workout->user_id === $request->user()->id, 403);
+
+        foreach ($workout->photos as $photo) {
+            Storage::disk('public')->delete($photo->path);
+        }
+
+        $name = $workout->name;
+        $workout->delete();
+        AnalyticsService::forgetAiContextCache($request->user()->id);
+
+        return redirect()->route('train.index')->with('success', "Session \"{$name}\" deleted.");
     }
 
     public function cancel(Request $request, Workout $workout): RedirectResponse
@@ -331,7 +405,31 @@ class TrainController extends Controller
 
         $name = $workout->name;
         $workout->delete();
+        AnalyticsService::forgetAiContextCache($request->user()->id);
 
         return redirect()->route('train.index')->with('success', "Workout \"{$name}\" discarded.");
+    }
+
+    /**
+     * @return array{0: float, 1: int}
+     */
+    private function computeWorkoutTotals(Workout $workout): array
+    {
+        $completedSets = $workout->sets()->where('completed', true)->get();
+        $totalVol = (float) $completedSets
+            ->where('set_type', '!=', 'warmup')
+            ->sum(fn ($s) => (float) $s->weight_kg * (int) $s->reps);
+        $prs = $completedSets->where('is_pr', true)->count();
+
+        return [$totalVol, $prs];
+    }
+
+    private function recalculateWorkoutTotals(Workout $workout): void
+    {
+        [$totalVol, $prs] = $this->computeWorkoutTotals($workout);
+        $workout->update([
+            'total_volume_kg' => round($totalVol, 1),
+            'pr_count' => $prs,
+        ]);
     }
 }

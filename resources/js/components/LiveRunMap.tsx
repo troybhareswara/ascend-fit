@@ -202,7 +202,7 @@ export function LiveRunMap({
             <div ref={containerRef} className="h-full w-full" />
 
             {/* Top-left Obsidian / Satellite Map Style Switcher */}
-            <div className="absolute top-2.5 left-2.5 z-[400] flex items-center gap-0.5 rounded-xl border border-[#27272A] bg-[#09090B]/88 p-0.5 backdrop-blur-md">
+            <div className="absolute top-2.5 left-2.5 z-[400] flex items-center gap-0.5 rounded-xl border border-[#27272A] bg-[#09090B]/92 p-0.5 shadow-md shadow-black/40">
                 {(['obsidian', 'satellite'] as const).map((style) => (
                     <button
                         key={style}
@@ -221,7 +221,7 @@ export function LiveRunMap({
 
             {/* Bottom-right Zoom & GPS Re-center HUD */}
             <div className="absolute right-2.5 bottom-2.5 z-[400] flex flex-col gap-1.5">
-                <div className="flex flex-col overflow-hidden rounded-xl border border-[#27272A] bg-[#09090B]/88 backdrop-blur-md">
+                <div className="flex flex-col overflow-hidden rounded-xl border border-[#27272A] bg-[#09090B]/92 shadow-md shadow-black/40">
                     <button
                         type="button"
                         aria-label="Zoom in"
@@ -244,14 +244,14 @@ export function LiveRunMap({
                     type="button"
                     aria-label="Recenter map"
                     onClick={handleRecenter}
-                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#27272A] bg-[#09090B]/88 text-[#FAFAFA] backdrop-blur-md transition-colors hover:border-[#FAFAFA]"
+                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#27272A] bg-[#09090B]/92 text-[#FAFAFA] shadow-md shadow-black/40 transition-colors hover:border-[#FAFAFA]"
                 >
                     <LocateFixed className="h-3.5 w-3.5" />
                 </button>
             </div>
 
             {/* Subtle Obsidian attribution pill */}
-            <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-[400] rounded-lg border border-[#27272A]/80 bg-[#09090B]/80 px-2 py-0.5 font-mono text-[8.5px] text-[#71717A] backdrop-blur-xs">
+            <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-[400] rounded-lg border border-[#27272A]/80 bg-[#09090B]/88 px-2 py-0.5 font-mono text-[8.5px] text-[#71717A]">
                 Google Maps · Ascend Obsidian
             </div>
         </div>

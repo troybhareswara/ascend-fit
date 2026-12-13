@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, Sparkles, X } from 'lucide-react';
-import { Link } from '@inertiajs/react';
+import { ArrowUp, Check, Dumbbell, Plus, Sparkles, X } from 'lucide-react';
+import { Link, router } from '@inertiajs/react';
 import { EASE_ASCEND, SPRING_SHEET, TACTILE_TAP } from '@/lib/motion';
 import { getCsrfHeaders, parseJsonSafe } from '@/lib/http';
 import type { AiContext, UserIntegrations } from '@/types/ascend';
@@ -13,10 +13,28 @@ interface AskCard {
     action_label?: string | null;
 }
 
+interface SuggestedRoutineExercise {
+    exercise_id: number;
+    name: string;
+    primary_muscle?: string;
+    equipment?: string;
+    target_sets: number;
+    target_reps: string;
+    rest_seconds: number;
+}
+
+interface SuggestedRoutine {
+    name: string;
+    muscles_summary: string;
+    estimated_minutes: number;
+    exercises: SuggestedRoutineExercise[];
+}
+
 interface ChatMessage {
     role: 'user' | 'assistant';
     text: string;
     cards?: AskCard[];
+    routines?: SuggestedRoutine[];
     model?: string;
 }
 
@@ -28,9 +46,9 @@ interface AskAscendDrawerProps {
 }
 
 const QUICK_PROMPTS = [
+    'Build a machine-focused Push hypertrophy routine for me',
+    'Create a 3-day Push / Pull / Legs split targeting my lagging muscles',
     'Quick high-protein dinner idea matching my remaining macros today',
-    'Review my training volume & under-trained muscles this week',
-    'Shoulder-friendly alternative for Incline Barbell Press',
 ];
 
 export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskAscendDrawerProps) {
@@ -38,6 +56,8 @@ export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskA
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const [savingKey, setSavingKey] = useState<string | null>(null);
+    const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
 
     const submitQuestion = async (textToSend?: string) => {
         const q = (textToSend ?? question).trim();
@@ -69,6 +89,7 @@ export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskA
                     role: 'assistant',
                     text: String(data.reply || ''),
                     cards: (data.cards as AskCard[]) || [],
+                    routines: (data.routines as SuggestedRoutine[]) || [],
                     model: String(data.model || ''),
                 },
             ]);
@@ -76,6 +97,58 @@ export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskA
             setError(err instanceof Error ? err.message : 'Something went wrong.');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const saveRoutineFromAi = async (key: string, routine: SuggestedRoutine) => {
+        if (savingKey || savedKeys[key]) return;
+        setError(null);
+        setSavingKey(key);
+
+        try {
+            const res = await fetch('/ai/routines', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    ...getCsrfHeaders(),
+                },
+                body: JSON.stringify({
+                    name: routine.name,
+                    muscles_summary: routine.muscles_summary,
+                    estimated_minutes: routine.estimated_minutes,
+                    exercises: routine.exercises.map((ex) => ({
+                        exercise_id: ex.exercise_id,
+                        target_sets: ex.target_sets,
+                        target_reps: ex.target_reps,
+                        rest_seconds: ex.rest_seconds,
+                    })),
+                }),
+            });
+            const data = await parseJsonSafe(res);
+            if (!res.ok) {
+                throw new Error(String(data.message || 'Could not save routine.'));
+            }
+
+            setSavedKeys((prev) => ({ ...prev, [key]: true }));
+            router.flushAll();
+            if (window.location.pathname === '/train') {
+                router.reload({ only: ['routines'] });
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Could not save routine.');
+        } finally {
+            setSavingKey(null);
+        }
+    };
+
+    const saveAllRoutines = async (msgIndex: number, routines: SuggestedRoutine[]) => {
+        for (let rIdx = 0; rIdx < routines.length; rIdx++) {
+            const key = `${msgIndex}-${rIdx}`;
+            if (!savedKeys[key]) {
+                await saveRoutineFromAi(key, routines[rIdx]);
+            }
         }
     };
 
@@ -90,7 +163,7 @@ export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskA
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.2 }}
                         onClick={onClose}
-                        className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+                        className="fixed inset-0 bg-black/80"
                     />
 
                     {/* Foreground Obsidian Sheet */}
@@ -217,6 +290,106 @@ export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskA
                                                     <p className="text-xs leading-relaxed text-[#D4D4D8]">{card.body}</p>
                                                 </div>
                                             ))}
+
+                                            {/* AI-Generated 1-Tap Saveable Routine Blueprints */}
+                                            {msg.routines && msg.routines.length > 0 && (
+                                                <div className="space-y-2.5 border-t border-[#27272A] pt-2.5">
+                                                    {msg.routines.map((rt, rIdx) => {
+                                                        const rKey = `${i}-${rIdx}`;
+                                                        const isSaved = Boolean(savedKeys[rKey]);
+                                                        const isSaving = savingKey === rKey;
+
+                                                        return (
+                                                            <div
+                                                                key={rKey}
+                                                                className="rounded-xl border border-[#27272A] bg-[#09090B] p-3"
+                                                            >
+                                                                <div className="flex items-start justify-between gap-2">
+                                                                    <div className="min-w-0">
+                                                                        <div className="flex items-center gap-1.5 font-mono text-[9px] font-semibold tracking-widest text-[#A1A1AA]">
+                                                                            <Dumbbell className="h-3 w-3 text-[#22C55E]" />
+                                                                            ROUTINE BLUEPRINT · ~{rt.estimated_minutes}M
+                                                                        </div>
+                                                                        <div className="mt-0.5 text-[13.5px] font-semibold text-[#FAFAFA]">
+                                                                            {rt.name}
+                                                                        </div>
+                                                                        <div className="text-[11px] text-[#71717A]">
+                                                                            {rt.muscles_summary}
+                                                                        </div>
+                                                                    </div>
+                                                                    <span className="shrink-0 rounded-md bg-[#18181B] px-2 py-0.5 font-mono text-[9.5px] text-[#A1A1AA] tabular-nums">
+                                                                        {rt.exercises.length} ex
+                                                                    </span>
+                                                                </div>
+
+                                                                <div className="mt-2.5 space-y-1">
+                                                                    {rt.exercises.map((ex, exIdx) => (
+                                                                        <div
+                                                                            key={`${rKey}-ex-${ex.exercise_id}`}
+                                                                            className="flex items-center justify-between gap-2 rounded-lg bg-[#111114] px-2.5 py-1.5"
+                                                                        >
+                                                                            <div className="flex min-w-0 items-center gap-2">
+                                                                                <span className="font-mono text-[9.5px] text-[#52525B] tabular-nums">
+                                                                                    {String(exIdx + 1).padStart(2, '0')}
+                                                                                </span>
+                                                                                <span className="truncate text-[11.5px] font-medium text-[#E4E4E7]">
+                                                                                    {ex.name}
+                                                                                </span>
+                                                                            </div>
+                                                                            <span className="shrink-0 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
+                                                                                {ex.target_sets}×{ex.target_reps}
+                                                                            </span>
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+
+                                                                <div className="mt-2.5 flex items-center gap-2">
+                                                                    {isSaved ? (
+                                                                        <>
+                                                                            <span className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#22C55E]/40 bg-[#0E2618] font-mono text-[11px] font-semibold text-[#22C55E]">
+                                                                                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                                                                                Added to Routines
+                                                                            </span>
+                                                                            <Link
+                                                                                href="/train"
+                                                                                onClick={onClose}
+                                                                                className="inline-flex h-9 items-center rounded-lg border border-[#27272A] bg-[#18181B] px-3 font-mono text-[10.5px] font-semibold text-[#FAFAFA] hover:border-[#3F3F46]"
+                                                                            >
+                                                                                Train →
+                                                                            </Link>
+                                                                        </>
+                                                                    ) : (
+                                                                        <motion.button
+                                                                            whileTap={TACTILE_TAP}
+                                                                            type="button"
+                                                                            disabled={Boolean(savingKey)}
+                                                                            onClick={() => saveRoutineFromAi(rKey, rt)}
+                                                                            className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#FAFAFA] text-xs font-semibold text-[#09090B] transition-opacity disabled:opacity-50"
+                                                                        >
+                                                                            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                                                                            {isSaving ? 'Adding...' : 'Add to My Routines'}
+                                                                        </motion.button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+
+                                                    {msg.routines.length > 1 &&
+                                                        msg.routines.some((_, rIdx) => !savedKeys[`${i}-${rIdx}`]) && (
+                                                            <motion.button
+                                                                whileTap={TACTILE_TAP}
+                                                                type="button"
+                                                                disabled={Boolean(savingKey)}
+                                                                onClick={() => saveAllRoutines(i, msg.routines!)}
+                                                                className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#3F3F46] bg-[#111114] font-mono text-[11px] font-semibold text-[#FAFAFA] hover:border-[#FAFAFA] disabled:opacity-50"
+                                                            >
+                                                                <Plus className="h-3.5 w-3.5" />
+                                                                Add All ({msg.routines.length} Routines)
+                                                            </motion.button>
+                                                        )}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </motion.div>

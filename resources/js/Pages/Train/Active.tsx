@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Check, Disc3, Download, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Disc3, Download, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { ExercisePickerList } from '@/components/ExercisePickerList';
 import { LogoApex } from '@/components/LogoApex';
@@ -43,6 +43,9 @@ interface Props {
         id: number;
         name: string;
         started_at: string;
+        finished_at: string | null;
+        duration_seconds: number;
+        notes: string | null;
         sets: WorkoutSetRow[];
         photos: ProofPhoto[];
     };
@@ -74,11 +77,19 @@ function calculatePlates(targetKg: number): number[] {
 function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) {
     const { props } = usePage<SharedProps>();
     const rest = useRestTimer();
+    const isEditing = Boolean(workout.finished_at);
 
+    const [sessionName, setSessionName] = useState(workout.name);
+    const [durationMin, setDurationMin] = useState(() =>
+        Math.max(1, Math.round((workout.duration_seconds || 60) / 60))
+    );
+    const [notes, setNotes] = useState(workout.notes ?? '');
     const [sets, setSets] = useState<WorkoutSetRow[]>(workout.sets);
     const [photos, setPhotos] = useState<ProofPhoto[]>(workout.photos);
     const [elapsedSec, setElapsedSec] = useState(() =>
-        Math.max(0, Math.floor((Date.now() - new Date(workout.started_at).getTime()) / 1000))
+        isEditing
+            ? Math.max(60, workout.duration_seconds || 60)
+            : Math.max(0, Math.floor((Date.now() - new Date(workout.started_at).getTime()) / 1000))
     );
     const [showAddEx, setShowAddEx] = useState(false);
     const [plateWeight, setPlateWeight] = useState<number | null>(null);
@@ -88,9 +99,10 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
+        if (isEditing) return;
         const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
         return () => window.clearInterval(id);
-    }, []);
+    }, [isEditing]);
 
     const grouped = useMemo(() => {
         const map = new Map<number, { exercise: ExerciseItem; sets: WorkoutSetRow[] }>();
@@ -123,7 +135,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
         const optimistic = { ...setRow, ...patch };
         setSets((prev) => prev.map((s) => (s.id === setRow.id ? optimistic : s)));
 
-        if (patch.completed === true) {
+        if (!isEditing && patch.completed === true) {
             rest.start(90);
         }
 
@@ -196,13 +208,41 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
         }
     };
 
+    const removePhoto = async (photoId: number) => {
+        setPhotos((prev) => prev.filter((p) => p.id !== photoId));
+        await fetch(`/train/active/${workout.id}/photos/${photoId}`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', ...getCsrfHeaders() },
+        });
+    };
+
+    const effectiveDurationMinutes = isEditing
+        ? Math.max(1, durationMin)
+        : Math.max(1, Math.round(elapsedSec / 60));
+
     const finishSession = () => {
         rest.skip();
-        router.post(`/train/active/${workout.id}/finish`);
+        if (isEditing) {
+            router.patch(`/train/sessions/${workout.id}`, {
+                name: sessionName.trim() || workout.name,
+                duration_minutes: Math.max(1, durationMin),
+                notes: notes.trim() || null,
+            });
+            return;
+        }
+        router.post(`/train/active/${workout.id}/finish`, {
+            name: sessionName.trim() || workout.name,
+            notes: notes.trim() || null,
+        });
     };
 
     const cancelSession = () => {
         rest.skip();
+        if (isEditing) {
+            router.delete(`/train/sessions/${workout.id}`);
+            return;
+        }
         router.delete(`/train/active/${workout.id}`);
     };
 
@@ -210,29 +250,94 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
         <motion.div variants={pageVariants} initial="initial" animate="animate" className="space-y-4 pb-8">
             {/* Sticky Workout Header */}
             <header className="flex items-center justify-between gap-2 pt-2">
-                <div>
-                    <h1 className="text-lg font-semibold text-[#FAFAFA]">{workout.name}</h1>
+                <div className="min-w-0">
+                    {isEditing && (
+                        <div className="font-mono text-[9.5px] font-semibold tracking-widest text-[#22C55E]">
+                            EDIT SESSION ·{' '}
+                            {new Date(workout.started_at)
+                                .toLocaleDateString('en-US', {
+                                    weekday: 'short',
+                                    day: 'numeric',
+                                    month: 'short',
+                                })
+                                .toUpperCase()}
+                        </div>
+                    )}
+                    <h1 className="truncate text-lg font-semibold text-[#FAFAFA]">{sessionName || workout.name}</h1>
                     <p className="font-mono text-xs text-[#A1A1AA] tabular-nums">
-                        {formatElapsed(elapsedSec)} · {Math.round(totalVolume).toLocaleString()} kg vol
+                        {isEditing ? `${effectiveDurationMinutes}m` : formatElapsed(elapsedSec)} ·{' '}
+                        {Math.round(totalVolume).toLocaleString()} kg vol
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
-                    <motion.button
-                        whileTap={TACTILE_TAP}
-                        onClick={() => setShowCancelConfirm(true)}
-                        className="h-10 cursor-pointer rounded-xl border border-[#27272A] bg-[#111114] px-3.5 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-[#EF4444]/60 hover:text-[#EF4444]"
-                    >
-                        Cancel
-                    </motion.button>
+                <div className="flex shrink-0 items-center gap-2">
+                    {isEditing ? (
+                        <Link
+                            href="/train"
+                            className="inline-flex h-10 items-center gap-1 rounded-xl border border-[#27272A] bg-[#111114] px-3 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                        >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            Back
+                        </Link>
+                    ) : (
+                        <motion.button
+                            whileTap={TACTILE_TAP}
+                            onClick={() => setShowCancelConfirm(true)}
+                            className="h-10 cursor-pointer rounded-xl border border-[#27272A] bg-[#111114] px-3.5 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-[#EF4444]/60 hover:text-[#EF4444]"
+                        >
+                            Cancel
+                        </motion.button>
+                    )}
                     <motion.button
                         whileTap={TACTILE_TAP}
                         onClick={() => setShowFinish(true)}
                         className="h-10 cursor-pointer rounded-xl bg-[#22C55E] px-5 text-xs font-semibold text-[#09090B]"
                     >
-                        Finish
+                        {isEditing ? 'Save' : 'Finish'}
                     </motion.button>
                 </div>
             </header>
+
+            {/* Editable Session Details Card (shown when editing a completed session) */}
+            {isEditing && (
+                <section className="space-y-2.5 rounded-2xl border border-[#27272A] bg-[#111114] p-3.5">
+                    <div className="font-mono text-[9.5px] font-semibold tracking-widest text-[#71717A]">
+                        SESSION DETAILS
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px]">
+                        <div>
+                            <label className="mb-1 block font-mono text-[9.5px] text-[#71717A]">NAME</label>
+                            <input
+                                type="text"
+                                value={sessionName}
+                                onChange={(e) => setSessionName(e.target.value)}
+                                placeholder="Session name"
+                                className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 text-sm font-medium text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="mb-1 block font-mono text-[9.5px] text-[#71717A]">MINUTES</label>
+                            <input
+                                type="number"
+                                min={1}
+                                max={480}
+                                value={durationMin}
+                                onChange={(e) => setDurationMin(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                                className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 text-center font-mono text-sm font-semibold text-[#FAFAFA] tabular-nums focus:border-[#FAFAFA] focus:outline-none"
+                            />
+                        </div>
+                    </div>
+                    <div>
+                        <label className="mb-1 block font-mono text-[9.5px] text-[#71717A]">NOTES (OPTIONAL)</label>
+                        <input
+                            type="text"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="How did the session feel?"
+                            className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 text-xs text-[#FAFAFA] placeholder-[#52525B] focus:border-[#FAFAFA] focus:outline-none"
+                        />
+                    </div>
+                </section>
+            )}
 
             {/* Exercise Cards */}
             <div className="space-y-3.5">
@@ -387,11 +492,11 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                     onClick={() => setShowCancelConfirm(true)}
                     className="flex h-11 w-full cursor-pointer items-center justify-center rounded-2xl border border-[#EF4444]/30 bg-[#2A1113]/50 font-mono text-xs font-semibold text-[#FCA5A5] transition-colors hover:border-[#EF4444]/60 hover:bg-[#2A1113]"
                 >
-                    Cancel Workout
+                    {isEditing ? 'Delete Session' : 'Cancel Workout'}
                 </motion.button>
             </div>
 
-            {/* Cancel Confirmation Sheet */}
+            {/* Cancel / Delete Confirmation Sheet */}
             <AnimatePresence>
                 {showCancelConfirm && (
                     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
@@ -400,7 +505,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setShowCancelConfirm(false)}
-                            className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}
@@ -411,13 +516,15 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                         >
                             <div>
                                 <div className="font-mono text-[10px] font-semibold tracking-widest text-[#EF4444]">
-                                    DISCARD SESSION
+                                    {isEditing ? 'DELETE SESSION' : 'DISCARD SESSION'}
                                 </div>
                                 <h3 className="mt-1 text-lg font-semibold text-[#FAFAFA]">
-                                    Cancel {workout.name}?
+                                    {isEditing ? `Delete "${sessionName || workout.name}"?` : `Cancel ${workout.name}?`}
                                 </h3>
                                 <p className="mt-1 text-xs leading-relaxed text-[#A1A1AA]">
-                                    This session will be discarded and will not be saved to your history or Muscle Map.
+                                    {isEditing
+                                        ? 'All sets, volume stats, and proof photos from this session will be permanently removed from your history and Muscle Map.'
+                                        : 'This session will be discarded and will not be saved to your history or Muscle Map.'}
                                 </p>
                             </div>
                             <div className="flex gap-2.5">
@@ -426,7 +533,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                     onClick={() => setShowCancelConfirm(false)}
                                     className="h-12 flex-1 cursor-pointer rounded-xl border border-[#27272A] bg-[#18181B] text-xs font-semibold text-[#FAFAFA]"
                                 >
-                                    Keep Training
+                                    {isEditing ? 'Keep Session' : 'Keep Training'}
                                 </button>
                                 <motion.button
                                     whileTap={TACTILE_TAP}
@@ -434,7 +541,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                     onClick={cancelSession}
                                     className="h-12 flex-1 cursor-pointer rounded-xl bg-[#EF4444] text-xs font-semibold text-white"
                                 >
-                                    Discard Session
+                                    {isEditing ? 'Delete Session' : 'Discard Session'}
                                 </motion.button>
                             </div>
                         </motion.div>
@@ -451,7 +558,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setShowAddEx(false)}
-                            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}
@@ -490,7 +597,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setPlateWeight(null)}
-                            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}
@@ -543,7 +650,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setShowFinish(false)}
-                            className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}
@@ -553,7 +660,9 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             className="safe-bottom relative z-10 max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] border-t border-[#3F3F46] bg-[#09090B] p-5 sm:rounded-[28px] sm:border"
                         >
                             <div className="flex items-center justify-between">
-                                <h2 className="text-xl font-bold text-[#FAFAFA]">Session Complete</h2>
+                                <h2 className="text-xl font-bold text-[#FAFAFA]">
+                                    {isEditing ? 'Save Session Changes' : 'Session Complete'}
+                                </h2>
                                 {prCount > 0 && (
                                     <span className="inline-flex items-center gap-1 rounded-full border border-[#22C55E] bg-[#0E2618] px-3 py-1 font-mono text-[10px] font-semibold text-[#22C55E]">
                                         <Trophy className="h-3 w-3" />
@@ -583,12 +692,14 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                         </span>
                                     </div>
                                     <span className="font-mono text-[10px] text-[#D4D4D8]">
-                                        {new Date().toLocaleDateString('en-US', {
-                                            weekday: 'short',
-                                            month: 'short',
-                                            day: 'numeric',
-                                            year: 'numeric',
-                                        }).toUpperCase()}
+                                        {new Date(workout.started_at)
+                                            .toLocaleDateString('en-US', {
+                                                weekday: 'short',
+                                                month: 'short',
+                                                day: 'numeric',
+                                                year: 'numeric',
+                                            })
+                                            .toUpperCase()}
                                     </span>
                                 </div>
 
@@ -602,13 +713,15 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                 )}
 
                                 <div>
-                                    <div className="text-xl font-bold text-[#FAFAFA]">{workout.name}</div>
+                                    <div className="text-xl font-bold text-[#FAFAFA]">
+                                        {sessionName || workout.name}
+                                    </div>
                                     <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-[#D4D4D8] tabular-nums">
                                         <span>
-                                            {Math.max(1, Math.round(elapsedSec / 60))}m ·{' '}
+                                            {effectiveDurationMinutes}m ·{' '}
                                             {Math.round(totalVolume).toLocaleString()} kg · {completedCount} sets
                                         </span>
-                                        <span className="text-[10px] text-[#A1A1AA]">ascend.bhareswara.site</span>
+                                        <span className="text-[10px] text-[#A1A1AA]">Ascend</span>
                                     </div>
                                 </div>
                             </div>
@@ -621,12 +734,21 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                 </div>
                                 <div className="flex gap-2.5">
                                     {photos.map((ph) => (
-                                        <img
-                                            key={ph.id}
-                                            src={ph.url}
-                                            alt="Workout proof"
-                                            className="h-17 w-17 rounded-xl border border-[#FAFAFA] object-cover"
-                                        />
+                                        <div key={ph.id} className="relative">
+                                            <img
+                                                src={ph.url}
+                                                alt="Workout proof"
+                                                className="h-17 w-17 rounded-xl border border-[#FAFAFA] object-cover"
+                                            />
+                                            <button
+                                                type="button"
+                                                aria-label="Remove proof photo"
+                                                onClick={() => removePhoto(ph.id)}
+                                                className="absolute -top-1.5 -right-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-[#27272A] bg-[#09090B] text-[#FAFAFA] hover:bg-[#EF4444]"
+                                            >
+                                                <X className="h-3 w-3" />
+                                            </button>
+                                        </div>
                                     ))}
                                     {photos.length < 4 && (
                                         <button
@@ -661,8 +783,8 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                     type="button"
                                     onClick={() =>
                                         downloadProofCardPng({
-                                            workoutName: workout.name,
-                                            durationMinutes: Math.max(1, Math.round(elapsedSec / 60)),
+                                            workoutName: sessionName || workout.name,
+                                            durationMinutes: effectiveDurationMinutes,
                                             volumeKg: totalVolume,
                                             completedSets: completedCount,
                                             prCount,
@@ -680,7 +802,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                     onClick={finishSession}
                                     className="h-12 flex-1 cursor-pointer rounded-xl bg-[#FAFAFA] text-xs font-semibold text-[#09090B]"
                                 >
-                                    Done &amp; Save
+                                    {isEditing ? 'Save Changes' : 'Done & Save'}
                                 </motion.button>
                             </div>
                         </motion.div>

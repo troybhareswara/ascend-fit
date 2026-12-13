@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Run;
+use App\Services\AnalyticsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -94,6 +95,8 @@ class RunController extends Controller
             'notes' => $data['notes'] ?? null,
         ]);
 
+        AnalyticsService::forgetAiContextCache($user->id);
+
         return redirect()->route('run.index')->with(
             'success',
             sprintf('%s saved · %.2f km · %d kcal added to Fuel!', $data['title'], $distKm, $calories)
@@ -109,6 +112,7 @@ class RunController extends Controller
         }
 
         $run->delete();
+        AnalyticsService::forgetAiContextCache($request->user()->id);
 
         return back()->with('success', 'Run deleted.');
     }

@@ -6,9 +6,22 @@ use App\Models\User;
 use App\Models\UserProfile;
 use App\Models\WorkoutSet;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 class AnalyticsService
 {
+    /** @var array<string, array> */
+    private array $muscleMapMemo = [];
+
+    public static function aiContextCacheKey(int $userId): string
+    {
+        return "ascend:ai_ctx:{$userId}";
+    }
+
+    public static function forgetAiContextCache(int $userId): void
+    {
+        Cache::forget(self::aiContextCacheKey($userId));
+    }
     public const MUSCLE_LABELS = [
         'chest' => 'Chest',
         'upper_back' => 'Upper Back',
@@ -32,6 +45,11 @@ class AnalyticsService
      */
     public function getMuscleMap(User $user, string $range = 'week'): array
     {
+        $memoKey = "{$user->id}:{$range}";
+        if (isset($this->muscleMapMemo[$memoKey])) {
+            return $this->muscleMapMemo[$memoKey];
+        }
+
         $now = Carbon::now();
         $start = match ($range) {
             'week' => $now->copy()->startOfWeek(),
@@ -125,7 +143,7 @@ class AnalyticsService
             ];
         }
 
-        return [
+        return $this->muscleMapMemo[$memoKey] = [
             'range' => $range,
             'mode' => $range === 'week' ? 'target' : 'distribution',
             'muscles' => $result,
@@ -135,7 +153,7 @@ class AnalyticsService
     /**
      * Build multi-range Workout Calendar (Week, Month, Full-Year 365-day heatmap per year, All-Time stats).
      */
-    public function getCalendarData(User $user, ?string $monthStr = null, ?int $year = null): array
+    public function getCalendarData(User $user, ?string $monthStr = null, ?int $year = null, bool $includeFullYear = true): array
     {
         $now = Carbon::now();
         $monthDate = $monthStr ? Carbon::parse($monthStr.'-01') : $now->copy()->startOfMonth();
@@ -159,13 +177,22 @@ class AnalyticsService
         };
 
         $allWorkouts = $user->workouts()
+            ->select(['id', 'user_id', 'name', 'started_at', 'duration_seconds', 'total_volume_kg', 'pr_count'])
             ->withCount('photos')
             ->whereNotNull('finished_at')
             ->get();
 
-        $allStrava = $user->stravaActivities()->get();
-        $allRuns = $user->runs()->get();
-        $allMeals = $user->mealLogs()->selectRaw('logged_date, SUM(calories) as total_kcal, SUM(protein_g) as total_protein')
+        $allStrava = $user->stravaActivities()
+            ->select(['id', 'user_id', 'name', 'sport_type', 'started_at', 'distance_km', 'calories'])
+            ->get();
+        $allRuns = $user->runs()
+            ->select(['id', 'user_id', 'title', 'activity_type', 'started_at', 'distance_km', 'calories'])
+            ->get();
+        $allMealsQuery = $user->mealLogs()->selectRaw('logged_date, SUM(calories) as total_kcal, SUM(protein_g) as total_protein');
+        if (! $includeFullYear) {
+            $allMealsQuery->whereDate('logged_date', '>=', $now->copy()->startOfWeek()->toDateString());
+        }
+        $allMeals = $allMealsQuery
             ->groupBy('logged_date')
             ->get()
             ->keyBy(fn ($m) => Carbon::parse($m->logged_date)->toDateString());
@@ -227,6 +254,23 @@ class AnalyticsService
                 'strava' => $entry['strava'] ?? [],
                 'calories' => (int) ($meal->total_kcal ?? 0),
                 'protein_g' => round((float) ($meal->total_protein ?? 0), 1),
+            ];
+        }
+
+        // Fast path for Today screen: skip Month grid & 365-day full-year heatmap allocations
+        if (! $includeFullYear) {
+            $activeDates = collect(array_keys($daysMap))->sort()->values();
+            [$currentStreak, $longestStreak] = $this->calculateStreaks($activeDates->all());
+
+            return [
+                'month_label' => $monthDate->format('F Y'),
+                'month_param' => $monthDate->format('Y-m'),
+                'gym_days' => $gymDays,
+                'week' => $weekDays,
+                'all_time' => [
+                    'current_streak' => $currentStreak,
+                    'longest_streak' => $longestStreak,
+                ],
             ];
         }
 

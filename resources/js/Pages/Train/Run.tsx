@@ -778,7 +778,7 @@ function RunTrackerContent({ runs, stats }: Props) {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setShowFinish(false)}
-                            className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}
@@ -895,7 +895,7 @@ function RunTrackerContent({ runs, stats }: Props) {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setShowDiscard(false)}
-                            className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}
@@ -943,7 +943,7 @@ function RunTrackerContent({ runs, stats }: Props) {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setInspectRun(null)}
-                            className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+                            className="fixed inset-0 bg-black/80"
                         />
                         <motion.div
                             initial={{ y: '100%' }}

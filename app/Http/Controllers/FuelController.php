@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MealLog;
 use App\Models\SavedMeal;
+use App\Services\AnalyticsService;
 use App\Services\GeminiService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -154,6 +155,8 @@ class FuelController extends Controller
             ]);
         }
 
+        AnalyticsService::forgetAiContextCache($user->id);
+
         return back()->with('success', "\"{$data['title']}\" ({$data['calories']} kcal) logged.");
     }
 
@@ -161,6 +164,7 @@ class FuelController extends Controller
     {
         abort_unless($meal->user_id === $request->user()->id, 403);
         $meal->delete();
+        AnalyticsService::forgetAiContextCache($request->user()->id);
 
         return back()->with('success', 'Meal entry deleted.');
     }

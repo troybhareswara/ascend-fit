@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Exercise;
 use App\Models\User;
 use App\Models\UserIntegration;
 use Illuminate\Support\Facades\Http;
@@ -230,6 +231,8 @@ PROMPT;
 
     /**
      * Contextual Ask Ascend assistant using the cheapest Flash-Lite model + compact ~200-token snapshot.
+     * When the user requests a workout routine/split/program, injects the compact exercise catalog and
+     * returns structured, 1-tap saveable routines mapped to real database Exercise IDs.
      */
     public function askAscend(User $user, string $question, array $contextSnapshot): array
     {
@@ -241,10 +244,52 @@ PROMPT;
         $model = $this->sanitizeModelId($integration->gemini_chat_model, 'gemini-2.5-flash-lite');
         $ctxJson = json_encode($contextSnapshot, JSON_UNESCAPED_UNICODE);
 
+        $isRoutineRequest = $this->looksLikeRoutineRequest($question);
+        $catalogBlock = '';
+        $routinesSchemaBlock = '';
+        $availableExercises = collect();
+
+        if ($isRoutineRequest) {
+            $availableExercises = Exercise::whereNull('user_id')
+                ->orWhere('user_id', $user->id)
+                ->orderBy('id')
+                ->get(['id', 'name', 'primary_muscle', 'equipment']);
+
+            $catalogLines = $availableExercises
+                ->map(fn ($e) => "{$e->id}:{$e->name}")
+                ->implode(' | ');
+
+            $catalogBlock = "\nAvailable Ascend Exercise Catalog (id:Name — ALWAYS pick exercise_id from this catalog when building routines):\n{$catalogLines}\n";
+            $routinesSchemaBlock = <<<'SCHEMA'
+,
+  "routines": [
+    {
+      "name": "Short routine name (e.g. Push Hypertrophy)",
+      "muscles_summary": "Chest · Delts · Triceps",
+      "estimated_minutes": 50,
+      "exercises": [
+        {
+          "exercise_id": 1,
+          "name": "Exact catalog exercise name",
+          "target_sets": 3,
+          "target_reps": "8-12",
+          "rest_seconds": 90
+        }
+      ]
+    }
+  ]
+SCHEMA;
+        }
+
+        $routineGuidance = $isRoutineRequest
+            ? 'Because the user is asking for a routine/program/workout plan, populate the "routines" array (1 to 4 routines max, 4 to 7 exercises per routine) using valid exercise_id values from the Available Ascend Exercise Catalog.'
+            : 'Leave "routines" as an empty array [] unless the user explicitly asks to design a workout routine.';
+
         $prompt = <<<PROMPT
 You are Ascend Coach — a concise, high-precision strength & nutrition assistant.
-Reply in concise, direct English with zero fluff and at most 2 short actionable sections.
-Live user context snapshot (~200 tokens): {$ctxJson}
+Reply in concise, direct English with zero fluff and at most 2 short actionable cards.
+{$routineGuidance}
+Live user context snapshot (~200 tokens): {$ctxJson}{$catalogBlock}
 User question: "{$question}"
 
 Return STRICT JSON:
@@ -255,15 +300,15 @@ Return STRICT JSON:
       "tag": "01 · QUICK ACTION",
       "tone": "success",
       "body": "Specific numbers (kcal, protein, sets/reps)",
-      "action_label": "Optional short CTA label or null"
+      "action_label": null
     }
-  ]
+  ]{$routinesSchemaBlock}
 }
 PROMPT;
 
         $payload = [
             'contents' => [['parts' => [['text' => $prompt]]]],
-            'generationConfig' => $this->fastGenerationConfig($model, 0.4, 1024),
+            'generationConfig' => $this->fastGenerationConfig($model, 0.35, $isRoutineRequest ? 1800 : 1024),
         ];
 
         $response = $this->postWithFallback($integration->gemini_api_key, $model, $integration->gemini_vision_model, $payload, 35);
@@ -274,12 +319,129 @@ PROMPT;
         $raw = $this->extractResponseText($response->json());
         $parsed = $this->decodeJsonObject($raw);
 
+        $normalizedRoutines = [];
+        if (is_array($parsed['routines'] ?? null) && ! empty($parsed['routines'])) {
+            if ($availableExercises->isEmpty()) {
+                $availableExercises = Exercise::whereNull('user_id')
+                    ->orWhere('user_id', $user->id)
+                    ->orderBy('id')
+                    ->get(['id', 'name', 'primary_muscle', 'equipment']);
+            }
+            $normalizedRoutines = $this->normalizeSuggestedRoutines($parsed['routines'], $availableExercises);
+        }
+
         return [
             'reply' => $parsed['reply'] ?? $raw,
-            'cards' => $parsed['cards'] ?? [],
+            'cards' => is_array($parsed['cards'] ?? null) ? $parsed['cards'] : [],
+            'routines' => $normalizedRoutines,
             'model' => $model,
             'tokens_used' => $tokens,
         ];
+    }
+
+    /**
+     * Detect whether the user's prompt is asking for a workout routine, split, or training plan
+     * (supports both English and Indonesian phrasing).
+     */
+    private function looksLikeRoutineRequest(string $question): bool
+    {
+        $q = strtolower($question);
+        $keywords = [
+            'routine', 'routines', 'split', 'program', 'workout', 'plan', 'ppl',
+            'push', 'pull', 'legs', 'upper', 'lower', 'full body', 'bro split',
+            'hypertrophy', 'strength', 'schedule', 'buatkan', 'bikin', 'buatin',
+            'latihan', 'jadwal', 'menu gym', 'program gym', 'chest day', 'back day',
+            'arm day', 'leg day', 'shoulder', 'machine only',
+        ];
+
+        foreach ($keywords as $kw) {
+            if (str_contains($q, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Match every AI-suggested routine exercise to a verified Exercise in Ascend's database.
+     */
+    private function normalizeSuggestedRoutines(array $rawRoutines, \Illuminate\Support\Collection $catalog): array
+    {
+        $byId = $catalog->keyBy('id');
+        $byNameLower = $catalog->keyBy(fn ($e) => strtolower($e->name));
+
+        $result = [];
+        foreach (array_slice($rawRoutines, 0, 5) as $r) {
+            if (! is_array($r) || empty($r['name']) || ! is_array($r['exercises'] ?? null)) {
+                continue;
+            }
+
+            $matchedExercises = [];
+            $seenIds = [];
+
+            foreach ($r['exercises'] as $ex) {
+                if (! is_array($ex)) {
+                    continue;
+                }
+
+                $found = null;
+                $rawId = isset($ex['exercise_id']) ? (int) $ex['exercise_id'] : 0;
+                if ($rawId > 0 && $byId->has($rawId)) {
+                    $found = $byId->get($rawId);
+                }
+
+                // Fallback: exact or fuzzy name match against catalog
+                if (! $found && ! empty($ex['name'])) {
+                    $needle = strtolower(trim((string) $ex['name']));
+                    if ($byNameLower->has($needle)) {
+                        $found = $byNameLower->get($needle);
+                    } else {
+                        $bestScore = 0;
+                        foreach ($catalog as $candidate) {
+                            $candLower = strtolower($candidate->name);
+                            if (str_contains($candLower, $needle) || str_contains($needle, $candLower)) {
+                                $found = $candidate;
+                                break;
+                            }
+                            similar_text($needle, $candLower, $pct);
+                            if ($pct > $bestScore && $pct >= 58) {
+                                $bestScore = $pct;
+                                $found = $candidate;
+                            }
+                        }
+                    }
+                }
+
+                if (! $found || isset($seenIds[$found->id])) {
+                    continue;
+                }
+
+                $seenIds[$found->id] = true;
+                $matchedExercises[] = [
+                    'exercise_id' => (int) $found->id,
+                    'name' => $found->name,
+                    'primary_muscle' => $found->primary_muscle,
+                    'equipment' => $found->equipment,
+                    'target_sets' => max(1, min(8, (int) ($ex['target_sets'] ?? 3))),
+                    'target_reps' => substr(trim((string) ($ex['target_reps'] ?? '8-12')), 0, 20) ?: '8-12',
+                    'rest_seconds' => max(30, min(300, (int) ($ex['rest_seconds'] ?? 90))),
+                ];
+            }
+
+            if (empty($matchedExercises)) {
+                continue;
+            }
+
+            $result[] = [
+                'name' => substr(trim((string) $r['name']), 0, 80),
+                'muscles_summary' => substr(trim((string) ($r['muscles_summary'] ?? 'AI Generated Split')), 0, 120) ?: 'AI Generated Split',
+                'estimated_minutes' => max(15, min(180, (int) ($r['estimated_minutes'] ?? (count($matchedExercises) * 10)))),
+                'exercises' => $matchedExercises,
+            ];
+        }
+
+        return $result;
     }
 
     /**

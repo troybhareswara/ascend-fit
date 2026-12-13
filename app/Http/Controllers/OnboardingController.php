@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\UserIntegration;
 use App\Models\UserProfile;
 use App\Models\WeightLog;
+use App\Services\AnalyticsService;
 use App\Services\NutritionCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -88,6 +89,8 @@ class OnboardingController extends Controller
         if (is_null($user->onboarding_completed_at)) {
             $user->forceFill(['onboarding_completed_at' => now()])->save();
         }
+
+        AnalyticsService::forgetAiContextCache($user->id);
 
         return redirect()->route('today')->with('success', 'Your body profile and Ascend targets are ready.');
     }

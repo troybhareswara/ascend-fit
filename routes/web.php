@@ -56,7 +56,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/train/active/{workout}/photos', [TrainController::class, 'uploadPhoto'])
             ->middleware('throttle:uploads')
             ->name('train.photos.upload');
+        Route::delete('/train/active/{workout}/photos/{photo}', [TrainController::class, 'deletePhoto'])
+            ->name('train.photos.delete');
         Route::post('/train/active/{workout}/finish', [TrainController::class, 'finish'])->name('train.finish');
+        Route::patch('/train/sessions/{workout}', [TrainController::class, 'updateSession'])->name('train.sessions.update');
+        Route::delete('/train/sessions/{workout}', [TrainController::class, 'deleteSession'])->name('train.sessions.delete');
         Route::delete('/train/active/{workout}', [TrainController::class, 'cancel'])->name('train.cancel');
 
         // Built-in GPS Run Tracker (Free Native Alternative)
@@ -82,6 +86,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/ai/ask', [AskAscendController::class, 'ask'])
             ->middleware('throttle:ai')
             ->name('ai.ask');
+        Route::post('/ai/routines', [AskAscendController::class, 'saveRoutine'])
+            ->name('ai.routines.save');
 
         // Settings (Gemini BYOK Auto-Detect, Training Schedule & Native GPS Run Tracker)
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');

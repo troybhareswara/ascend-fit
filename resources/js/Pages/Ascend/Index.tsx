@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2 } from 'lucide-react';
@@ -82,6 +82,68 @@ interface Props {
 
 const HEAT_LEVELS = ['#18181B', '#27272A', '#52525B', '#A1A1AA', '#FAFAFA'];
 
+interface YearMonthBlock {
+    month: number;
+    label: string;
+    leading_blanks: number;
+    active_count: number;
+    days: HeatmapCell[];
+}
+
+const AnnualHeatmapGrid = memo(function AnnualHeatmapGrid({
+    months,
+    selectedDate,
+    onSelect,
+}: {
+    months: YearMonthBlock[];
+    selectedDate: string | null;
+    onSelect: (cell: HeatmapCell) => void;
+}) {
+    return (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5">
+            {months.map((m) => (
+                <div
+                    key={m.month}
+                    className="rounded-xl border border-[#27272A]/80 bg-[#09090B] p-2"
+                >
+                    <div className="mb-1.5 flex items-center justify-between">
+                        <span className="font-mono text-[9.5px] font-bold tracking-wider text-[#D4D4D8]">
+                            {m.label}
+                        </span>
+                        {m.active_count > 0 && (
+                            <span className="font-mono text-[8.5px] font-semibold text-[#71717A] tabular-nums">
+                                {m.active_count}d
+                            </span>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-[2.5px]">
+                        {Array.from({ length: m.leading_blanks }).map((_, bIdx) => (
+                            <div key={`b-${m.month}-${bIdx}`} className="aspect-square w-full" />
+                        ))}
+                        {m.days.map((cell) => (
+                            <button
+                                key={cell.date}
+                                type="button"
+                                onClick={() => onSelect(cell)}
+                                title={`${cell.label}${cell.summary ? ` · ${cell.summary}` : ''}`}
+                                style={{ backgroundColor: HEAT_LEVELS[cell.level] }}
+                                className={`aspect-square w-full cursor-pointer rounded-[2px] ${
+                                    selectedDate === cell.date
+                                        ? 'ring-1 ring-[#FAFAFA]'
+                                        : cell.is_today
+                                          ? 'ring-1 ring-[#22C55E]'
+                                          : ''
+                                }`}
+                            />
+                        ))}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+});
+
 function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGoals, proofPhotos }: Props) {
     const { props } = usePage<SharedProps>();
     const [tab, setTab] = useState<'muscles' | 'calendar' | 'goals'>(initialTab || 'muscles');
@@ -101,6 +163,9 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
     const [selectedHeatCell, setSelectedHeatCell] = useState<HeatmapCell | null>(
         () => calendar.heatmap.find((c) => c.is_today) ?? calendar.heatmap.find((c) => c.sessions_count > 0) ?? null
     );
+    const handleSelectHeatCell = useCallback((cell: HeatmapCell) => {
+        setSelectedHeatCell(cell);
+    }, []);
     const [addingGoal, setAddingGoal] = useState(false);
 
     const goalForm = useForm({
@@ -558,49 +623,12 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                                     initial="initial"
                                     animate="animate"
                                     exit="exit"
-                                    className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5"
                                 >
-                                    {calendar.year_heatmap.months.map((m) => (
-                                        <div
-                                            key={m.month}
-                                            className="rounded-xl border border-[#27272A]/80 bg-[#09090B] p-2"
-                                        >
-                                            <div className="mb-1.5 flex items-center justify-between">
-                                                <span className="font-mono text-[9.5px] font-bold tracking-wider text-[#D4D4D8]">
-                                                    {m.label}
-                                                </span>
-                                                {m.active_count > 0 && (
-                                                    <span className="font-mono text-[8.5px] font-semibold text-[#71717A] tabular-nums">
-                                                        {m.active_count}d
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            <div className="grid grid-cols-7 gap-[2.5px]">
-                                                {Array.from({ length: m.leading_blanks }).map((_, bIdx) => (
-                                                    <div key={`b-${m.month}-${bIdx}`} className="aspect-square w-full" />
-                                                ))}
-                                                {m.days.map((cell) => (
-                                                    <button
-                                                        key={cell.date}
-                                                        type="button"
-                                                        onClick={() => setSelectedHeatCell(cell)}
-                                                        title={`${cell.label}${cell.summary ? ` · ${cell.summary}` : ''}`}
-                                                        style={{ backgroundColor: HEAT_LEVELS[cell.level] }}
-                                                        className={`aspect-square w-full cursor-pointer rounded-[2px] transition-transform hover:scale-125 ${
-                                                            selectedHeatCell?.date === cell.date
-                                                                ? 'ring-1 ring-[#FAFAFA]'
-                                                                : cell.is_today
-                                                                  ? 'ring-1 ring-[#22C55E]'
-                                                                  : cell.level === 4
-                                                                    ? 'shadow-[0_0_5px_rgba(250,250,250,0.45)]'
-                                                                    : ''
-                                                        }`}
-                                                    />
-                                                ))}
-                                            </div>
-                                        </div>
-                                    ))}
+                                    <AnnualHeatmapGrid
+                                        months={calendar.year_heatmap.months}
+                                        selectedDate={selectedHeatCell?.date ?? null}
+                                        onSelect={handleSelectHeatCell}
+                                    />
                                 </motion.div>
                             </AnimatePresence>
 

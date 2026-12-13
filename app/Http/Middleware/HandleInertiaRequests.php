@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\AnalyticsService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -40,8 +41,12 @@ class HandleInertiaRequests extends Middleware
                 ];
             }
 
-            if ($profile) {
-                $aiContext = app(AnalyticsService::class)->getCompactAiContext($user);
+            if ($profile && $request->isMethod('GET')) {
+                $aiContext = Cache::remember(
+                    AnalyticsService::aiContextCacheKey($user->id),
+                    60,
+                    fn () => app(AnalyticsService::class)->getCompactAiContext($user)
+                );
             }
         }
 

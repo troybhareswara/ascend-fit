@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Exercise;
 use App\Models\User;
 use Database\Seeders\AscendExerciseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AscendFlowTest extends TestCase
@@ -279,5 +281,174 @@ class AscendFlowTest extends TestCase
         $this->actingAs($user)->get('/ascend?tab=calendar&year=2026')->assertOk();
         $this->actingAs($user)->get('/ascend?tab=calendar&year=2027')->assertOk();
         $this->actingAs($user)->get('/ascend?tab=calendar&year=2028')->assertOk();
+    }
+
+    public function test_completed_session_can_be_edited_and_deleted(): void
+    {
+        $this->seed(AscendExerciseSeeder::class);
+        $user = User::factory()->create(['onboarding_completed_at' => null]);
+
+        $this->actingAs($user)->post('/onboarding', [
+            'sex' => 'male',
+            'age' => 25,
+            'height_cm' => 175,
+            'current_weight_kg' => 75,
+            'activity_level' => 'moderate',
+            'weekly_gym_days' => 4,
+            'goal_mode' => 'cut',
+        ])->assertRedirect('/today');
+
+        $routine = $user->routines()->first();
+        $this->actingAs($user)->post('/train/start', ['routine_id' => $routine->id])->assertRedirect();
+
+        $workout = $user->workouts()->latest('id')->first();
+        $firstSet = $workout->sets()->first();
+
+        // Log 1 completed set and finish the session
+        $this->actingAs($user)->patchJson("/train/active/{$workout->id}/sets/{$firstSet->id}", [
+            'weight_kg' => 60,
+            'reps' => 10,
+            'completed' => true,
+        ])->assertOk();
+
+        $this->actingAs($user)->post("/train/active/{$workout->id}/finish")
+            ->assertRedirect('/train');
+
+        $workout->refresh();
+        $this->assertNotNull($workout->finished_at);
+        $this->assertEquals(600.0, (float) $workout->total_volume_kg);
+
+        // Open completed session in editor & modify set weight -> volume recalculates automatically
+        $this->actingAs($user)->get("/train/active/{$workout->id}")->assertOk();
+        $this->actingAs($user)->patchJson("/train/active/{$workout->id}/sets/{$firstSet->id}", [
+            'weight_kg' => 80,
+            'reps' => 10,
+            'completed' => true,
+        ])->assertOk();
+
+        // Update session name, duration, and notes
+        $this->actingAs($user)->patch("/train/sessions/{$workout->id}", [
+            'name' => 'Push Hypertrophy Edited',
+            'duration_minutes' => 55,
+            'notes' => 'Felt strong on incline press',
+        ])->assertRedirect('/train');
+
+        $workout->refresh();
+        $this->assertEquals('Push Hypertrophy Edited', $workout->name);
+        $this->assertEquals(3300, $workout->duration_seconds);
+        $this->assertEquals(800.0, (float) $workout->total_volume_kg);
+        $this->assertEquals('Felt strong on incline press', $workout->notes);
+
+        // Delete the completed session
+        $this->actingAs($user)->delete("/train/sessions/{$workout->id}")
+            ->assertRedirect('/train');
+
+        $this->assertDatabaseMissing('workouts', ['id' => $workout->id]);
+        $this->assertDatabaseMissing('workout_sets', ['id' => $firstSet->id]);
+    }
+
+    public function test_ask_ascend_generates_and_saves_routine_to_my_routines(): void
+    {
+        $this->seed(AscendExerciseSeeder::class);
+        $user = User::factory()->create(['onboarding_completed_at' => null]);
+
+        $this->actingAs($user)->post('/onboarding', [
+            'sex' => 'male',
+            'age' => 25,
+            'height_cm' => 176,
+            'current_weight_kg' => 76,
+            'activity_level' => 'moderate',
+            'weekly_gym_days' => 4,
+            'goal_mode' => 'bulk',
+        ])->assertRedirect('/today');
+
+        $user->refresh();
+        $user->integration->update([
+            'gemini_api_key' => 'test-gemini-key-placeholder',
+            'gemini_chat_model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        $chestPress = Exercise::where('name', 'Chest Press Machine')->firstOrFail();
+        $latRaise = Exercise::where('name', 'Lateral Raise Machine')->firstOrFail();
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'reply' => 'Here is a machine-focused Push routine tailored for your hypertrophy goal.',
+                                'cards' => [[
+                                    'tag' => '01 · SPLIT NOTE',
+                                    'tone' => 'success',
+                                    'body' => 'Keep 90s rest between working sets.',
+                                    'action_label' => null,
+                                ]],
+                                'routines' => [[
+                                    'name' => 'AI Machine Push',
+                                    'muscles_summary' => 'Chest · Side Delts · Triceps',
+                                    'estimated_minutes' => 45,
+                                    'exercises' => [
+                                        [
+                                            'exercise_id' => $chestPress->id,
+                                            'name' => $chestPress->name,
+                                            'target_sets' => 4,
+                                            'target_reps' => '8-10',
+                                            'rest_seconds' => 120,
+                                        ],
+                                        [
+                                            // Also verify fuzzy name resolution when ID is missing
+                                            'name' => 'Lateral Raise Machine',
+                                            'target_sets' => 3,
+                                            'target_reps' => '12-15',
+                                            'rest_seconds' => 60,
+                                        ],
+                                    ],
+                                ]],
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => ['totalTokenCount' => 420],
+            ], 200),
+        ]);
+
+        $askResp = $this->actingAs($user)->postJson('/ai/ask', [
+            'question' => 'Buatkan saya routine push khusus machine',
+        ])->assertOk();
+
+        $askResp->assertJsonPath('routines.0.name', 'AI Machine Push')
+            ->assertJsonPath('routines.0.exercises.0.exercise_id', $chestPress->id)
+            ->assertJsonPath('routines.0.exercises.1.exercise_id', $latRaise->id);
+
+        $suggestedRoutine = $askResp->json('routines.0');
+
+        // 1-tap save to My Routines
+        $saveResp = $this->actingAs($user)->postJson('/ai/routines', $suggestedRoutine)
+            ->assertCreated()
+            ->assertJsonPath('routine.name', 'AI Machine Push')
+            ->assertJsonPath('routine.exercises_count', 2);
+
+        $routineId = $saveResp->json('routine.id');
+        $this->assertDatabaseHas('routines', [
+            'id' => $routineId,
+            'user_id' => $user->id,
+            'name' => 'AI Machine Push',
+            'estimated_minutes' => 45,
+        ]);
+        $this->assertDatabaseHas('routine_exercises', [
+            'routine_id' => $routineId,
+            'exercise_id' => $chestPress->id,
+            'target_sets' => 4,
+            'target_reps' => '8-10',
+            'rest_seconds' => 120,
+        ]);
+        $this->assertDatabaseHas('routine_exercises', [
+            'routine_id' => $routineId,
+            'exercise_id' => $latRaise->id,
+            'target_sets' => 3,
+            'target_reps' => '12-15',
+            'rest_seconds' => 60,
+        ]);
     }
 }

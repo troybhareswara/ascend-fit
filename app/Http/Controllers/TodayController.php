@@ -26,7 +26,7 @@ class TodayController extends Controller
             ->sum('calories')
             + (int) $user->runs()->whereDate('started_at', $today)->sum('calories');
 
-        $calendar = $analytics->getCalendarData($user);
+        $calendar = $analytics->getCalendarData($user, null, null, false);
         $muscles = $analytics->getMuscleMap($user, 'week')['muscles'];
         $lowestMuscle = collect($muscles)->sortBy('percentage')->first();
 
@@ -110,6 +110,7 @@ class TodayController extends Controller
         );
 
         $user->profile?->update(['current_weight_kg' => $data['weight_kg']]);
+        AnalyticsService::forgetAiContextCache($user->id);
 
         return back()->with('success', "Body weight logged at {$data['weight_kg']} kg.");
     }

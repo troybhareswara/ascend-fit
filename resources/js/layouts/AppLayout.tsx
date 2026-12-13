@@ -34,8 +34,8 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
 
     return (
         <div className="min-h-dvh bg-[#09090B] text-[#FAFAFA]">
-            {/* iOS Notch / Dynamic Island Status Bar Translucent Shield */}
-            <div className="status-bar-shield pointer-events-none fixed top-0 right-0 left-0 z-50 bg-[#09090B]/92 backdrop-blur-md md:hidden" />
+            {/* iOS Notch / Dynamic Island Status Bar Solid Shield (no GPU backdrop-blur on fixed layer) */}
+            <div className="status-bar-shield pointer-events-none fixed top-0 right-0 left-0 z-50 bg-[#09090B] md:hidden" />
 
             {/* Desktop Left Sidebar + Mobile Top Safe Shell */}
             <div className="mx-auto flex min-h-dvh max-w-5xl flex-col md:flex-row">
@@ -58,6 +58,8 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                     <Link
                                         key={item.key}
                                         href={item.href}
+                                        prefetch={isActive ? false : ['hover', 'click']}
+                                        cacheFor={['15s', '60s']}
                                         className={`relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
                                             isActive ? 'text-[#FAFAFA]' : 'text-[#71717A] hover:text-[#D4D4D8]'
                                         }`}
@@ -88,6 +90,8 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                         </motion.button>
                         <Link
                             href="/settings"
+                            prefetch={activeTab === 'settings' ? false : ['hover', 'click']}
+                            cacheFor="20s"
                             className={`flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
                                 activeTab === 'settings'
                                     ? 'border border-[#27272A] bg-[#111114] text-[#FAFAFA]'
@@ -113,10 +117,10 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                 className="sticky-safe-top sticky z-40 mx-auto max-w-md px-4 pt-1"
                             >
                                 <div
-                                    className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium backdrop-blur-md ${
+                                    className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-lg shadow-black/40 ${
                                         props.flash.error
-                                            ? 'border-[#EF4444]/40 bg-[#2A1113]/95 text-[#FCA5A5]'
-                                            : 'border-[#22C55E]/40 bg-[#0E2618]/95 text-[#86EFAC]'
+                                            ? 'border-[#EF4444]/40 bg-[#220E10] text-[#FCA5A5]'
+                                            : 'border-[#22C55E]/40 bg-[#0D2115] text-[#86EFAC]'
                                     }`}
                                 >
                                     {props.flash.error || props.flash.success}
@@ -135,7 +139,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                 transition={SPRING_SNAPPY}
                                 className="sticky-safe-top sticky z-30 mx-auto max-w-xl px-4 pt-1"
                             >
-                                <div className="overflow-hidden rounded-2xl border border-[#3F3F46] bg-[#18181B]/95 px-4 py-2.5 backdrop-blur-md">
+                                <div className="overflow-hidden rounded-2xl border border-[#3F3F46] bg-[#18181B] px-4 py-2.5 shadow-lg shadow-black/50">
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-2.5">
                                             <span className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
@@ -192,9 +196,9 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                 </main>
             </div>
 
-            {/* Mobile Fixed 4-Tab Bottom Navigation Bar */}
+            {/* Mobile Fixed 4-Tab Bottom Navigation Bar (solid obsidian surface for 60fps iOS scroll) */}
             {!hideBottomNav && (
-                <nav className="safe-bottom fixed right-0 bottom-0 left-0 z-40 border-t border-[#27272A] bg-[#111114]/95 backdrop-blur-md md:hidden">
+                <nav className="safe-bottom fixed right-0 bottom-0 left-0 z-40 border-t border-[#27272A] bg-[#0D0D10] md:hidden">
                     <div className="mx-auto grid max-w-md grid-cols-4 px-2 pt-2">
                         {NAV_ITEMS.map((item) => {
                             const Icon = item.icon;
@@ -203,6 +207,8 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                 <Link
                                     key={item.key}
                                     href={item.href}
+                                    prefetch={isActive ? false : ['mount', 'click']}
+                                    cacheFor={['20s', '90s']}
                                     className="relative flex min-h-[46px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1"
                                 >
                                     {isActive && (
