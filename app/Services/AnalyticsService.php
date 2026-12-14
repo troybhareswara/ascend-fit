@@ -13,14 +13,22 @@ class AnalyticsService
     /** @var array<string, array> */
     private array $muscleMapMemo = [];
 
+    public static function userCacheVersion(int $userId): int
+    {
+        return (int) Cache::get("ascend:u_ver:{$userId}", 1);
+    }
+
     public static function aiContextCacheKey(int $userId): string
     {
-        return "ascend:ai_ctx:{$userId}";
+        $ver = self::userCacheVersion($userId);
+
+        return "ascend:ai_ctx:{$userId}:v{$ver}";
     }
 
     public static function forgetAiContextCache(int $userId): void
     {
-        Cache::forget(self::aiContextCacheKey($userId));
+        $next = self::userCacheVersion($userId) + 1;
+        Cache::put("ascend:u_ver:{$userId}", $next, now()->addDays(7));
     }
     public const MUSCLE_LABELS = [
         'chest' => 'Chest',
@@ -50,6 +58,16 @@ class AnalyticsService
             return $this->muscleMapMemo[$memoKey];
         }
 
+        $ver = self::userCacheVersion($user->id);
+        $cacheKey = "ascend:mm:{$user->id}:v{$ver}:{$range}:".Carbon::today()->toDateString();
+
+        return $this->muscleMapMemo[$memoKey] = Cache::remember($cacheKey, 120, function () use ($user, $range) {
+            return $this->computeMuscleMap($user, $range);
+        });
+    }
+
+    private function computeMuscleMap(User $user, string $range): array
+    {
         $now = Carbon::now();
         $start = match ($range) {
             'week' => $now->copy()->startOfWeek(),
@@ -143,7 +161,7 @@ class AnalyticsService
             ];
         }
 
-        return $this->muscleMapMemo[$memoKey] = [
+        return [
             'range' => $range,
             'mode' => $range === 'week' ? 'target' : 'distribution',
             'muscles' => $result,
@@ -154,6 +172,20 @@ class AnalyticsService
      * Build multi-range Workout Calendar (Week, Month, Full-Year 365-day heatmap per year, All-Time stats).
      */
     public function getCalendarData(User $user, ?string $monthStr = null, ?int $year = null, bool $includeFullYear = true): array
+    {
+        $now = Carbon::now();
+        $monthParam = $monthStr ?: $now->format('Y-m');
+        $selectedYear = $year ? max(2024, min(2035, $year)) : (int) $now->year;
+        $ver = self::userCacheVersion($user->id);
+        $flag = $includeFullYear ? 'full' : 'lite';
+        $cacheKey = "ascend:cal:{$user->id}:v{$ver}:{$monthParam}:{$selectedYear}:{$flag}:".$now->toDateString();
+
+        return Cache::remember($cacheKey, 120, function () use ($user, $monthStr, $year, $includeFullYear) {
+            return $this->computeCalendarData($user, $monthStr, $year, $includeFullYear);
+        });
+    }
+
+    private function computeCalendarData(User $user, ?string $monthStr = null, ?int $year = null, bool $includeFullYear = true): array
     {
         $now = Carbon::now();
         $monthDate = $monthStr ? Carbon::parse($monthStr.'-01') : $now->copy()->startOfMonth();
@@ -471,9 +503,13 @@ class AnalyticsService
         $muscleData = $this->getMuscleMap($user, 'week')['muscles'];
         $lowestMuscle = collect($muscleData)->sortBy('percentage')->first();
 
+        $latestLoggedWeight = $user->weightLogs()
+            ->reorder('logged_date', 'desc')
+            ->value('weight_kg');
+
         return [
             'goal' => strtoupper($profile?->goal_mode ?? 'cut'),
-            'weight_kg' => $profile?->current_weight_kg,
+            'weight_kg' => $latestLoggedWeight !== null ? (float) $latestLoggedWeight : $profile?->current_weight_kg,
             'target_weight_kg' => $profile?->target_weight_kg,
             'kcal_left' => $targetKcal - $eatenKcal,
             'protein_left_g' => max(0, $targetProtein - $eatenProtein),

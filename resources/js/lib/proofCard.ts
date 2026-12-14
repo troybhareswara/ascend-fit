@@ -91,7 +91,7 @@ export async function downloadProofCardPng(opts: ProofCardOptions): Promise<void
 
     // Brand Wordmark
     ctx.fillStyle = '#FAFAFA';
-    ctx.font = '700 34px Geist, Inter, system-ui, sans-serif';
+    ctx.font = '700 34px "DM Sans", Inter, system-ui, sans-serif';
     ctx.fillText('A S C E N D', 166, 144);
 
     // Top-Right Date
@@ -99,7 +99,7 @@ export async function downloadProofCardPng(opts: ProofCardOptions): Promise<void
         .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
         .toUpperCase();
     ctx.fillStyle = '#A1A1AA';
-    ctx.font = '500 24px "Geist Mono", monospace';
+    ctx.font = '500 24px Inter, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(dateStr, W - 80, 140);
     ctx.textAlign = 'left';
@@ -115,13 +115,13 @@ export async function downloadProofCardPng(opts: ProofCardOptions): Promise<void
         ctx.stroke();
 
         ctx.fillStyle = '#22C55E';
-        ctx.font = '700 22px "Geist Mono", monospace';
+        ctx.font = '700 22px Inter, system-ui, sans-serif';
         ctx.fillText(`${opts.prCount} NEW PR${opts.prCount > 1 ? 'S' : ''}`, 114, H - 439);
     }
 
     // 3. Bottom Hero Telemetry (9:16 Portrait)
     ctx.fillStyle = '#FAFAFA';
-    ctx.font = '700 76px Geist, Inter, system-ui, sans-serif';
+    ctx.font = '700 76px "DM Sans", Inter, system-ui, sans-serif';
     ctx.fillText(opts.workoutName, 80, H - 335);
 
     // Metric Blocks
@@ -133,17 +133,17 @@ export async function downloadProofCardPng(opts: ProofCardOptions): Promise<void
     metrics.forEach(([label, val], idx) => {
         const bx = 80 + idx * 315;
         ctx.fillStyle = '#A1A1AA';
-        ctx.font = '600 21px "Geist Mono", monospace';
+        ctx.font = '600 21px Inter, system-ui, sans-serif';
         ctx.fillText(label, bx, H - 235);
 
         ctx.fillStyle = '#FAFAFA';
-        ctx.font = '700 42px "Geist Mono", monospace';
+        ctx.font = '700 42px "DM Sans", Inter, system-ui, sans-serif';
         ctx.fillText(val, bx, H - 178);
     });
 
     // Footer Watermark
     ctx.fillStyle = '#71717A';
-    ctx.font = '500 23px "Geist Mono", monospace';
+    ctx.font = '500 23px Inter, system-ui, sans-serif';
     ctx.fillText('Ascend', 80, H - 90);
 
     // Trigger download

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\UserIntegration;
+use App\Services\AnalyticsService;
 use App\Services\GeminiService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -109,6 +110,7 @@ class SettingsController extends Controller
             }
 
             $count = count($activeDays);
+            AnalyticsService::forgetAiContextCache($user->id);
 
             return back()->with('success', "Weekly routine schedule saved ({$count} gym ".($count === 1 ? 'day' : 'days').' / week).');
         }
@@ -131,6 +133,7 @@ class SettingsController extends Controller
 
         $names = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
         $label = implode(', ', array_map(fn ($d) => $names[$d], $days));
+        AnalyticsService::forgetAiContextCache($user->id);
 
         return back()->with('success', "Training schedule saved: {$label} (".count($days).'x / week).');
     }

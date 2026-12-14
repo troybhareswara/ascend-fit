@@ -451,4 +451,73 @@ class AscendFlowTest extends TestCase
             'rest_seconds' => 60,
         ]);
     }
+
+    public function test_daily_weight_logs_preserve_profile_baseline_and_render_chronological_trend(): void
+    {
+        $this->seed(AscendExerciseSeeder::class);
+        $user = User::factory()->create(['onboarding_completed_at' => null]);
+
+        // Registration sets profile baseline weight = 80 kg
+        $this->actingAs($user)->post('/onboarding', [
+            'sex' => 'male',
+            'age' => 25,
+            'height_cm' => 176,
+            'current_weight_kg' => 80,
+            'target_weight_kg' => 74,
+            'activity_level' => 'moderate',
+            'weekly_gym_days' => 4,
+            'goal_mode' => 'cut',
+        ])->assertRedirect('/today');
+
+        // Log daily weights for 2 days ago, yesterday, and today
+        $twoDaysAgo = now()->subDays(2)->toDateString();
+        $yesterday = now()->subDay()->toDateString();
+        $today = now()->toDateString();
+
+        $this->actingAs($user)->post('/today/weight', [
+            'weight_kg' => 79.4,
+            'logged_date' => $twoDaysAgo,
+        ])->assertRedirect();
+
+        $this->actingAs($user)->post('/today/weight', [
+            'weight_kg' => 78.9,
+            'logged_date' => $yesterday,
+        ])->assertRedirect();
+
+        $this->actingAs($user)->post('/today/weight', [
+            'weight_kg' => 78.5,
+            'logged_date' => $today,
+        ])->assertRedirect();
+
+        // Profile baseline weight must remain untouched (80 kg) while daily weight logs track 78.5 kg
+        $user->refresh();
+        $this->assertEquals(80.0, (float) $user->profile->current_weight_kg);
+
+        // Today dashboard must report latest logged weight (78.5 kg), NOT oldest day's weight
+        $this->actingAs($user)->get('/today')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('weight.current', 78.5)
+                ->where('weight.profile_baseline', 80)
+                ->where('weight.today_logged', true)
+                ->where('weight.delta_start', -1.5)
+            );
+
+        // Ascend Goals tab must return chronological daily logs ending with today's 78.5 kg
+        $this->actingAs($user)->get('/ascend?tab=goals')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('weightLogs', 3)
+                ->where('weightLogs.0.weight_kg', 79.4)
+                ->where('weightLogs.1.weight_kg', 78.9)
+                ->where('weightLogs.2.weight_kg', 78.5)
+            );
+
+        // Delete a single daily weight entry
+        $logToDelete = $user->weightLogs()->whereDate('logged_date', $yesterday)->firstOrFail();
+        $this->actingAs($user)->delete("/today/weight/{$logToDelete->id}")
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('weight_logs', ['id' => $logToDelete->id]);
+    }
 }

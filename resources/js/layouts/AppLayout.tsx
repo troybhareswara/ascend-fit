@@ -59,7 +59,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                         key={item.key}
                                         href={item.href}
                                         prefetch={isActive ? false : ['hover', 'click']}
-                                        cacheFor={['15s', '60s']}
+                                        cacheFor={['30s', '3m']}
                                         className={`relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
                                             isActive ? 'text-[#FAFAFA]' : 'text-[#71717A] hover:text-[#D4D4D8]'
                                         }`}
@@ -208,7 +208,7 @@ export function AppLayout({ activeTab, hideBottomNav = false, children }: AppLay
                                     key={item.key}
                                     href={item.href}
                                     prefetch={isActive ? false : ['mount', 'click']}
-                                    cacheFor={['20s', '90s']}
+                                    cacheFor={['30s', '3m']}
                                     className="relative flex min-h-[46px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1"
                                 >
                                     {isActive && (

@@ -6,6 +6,7 @@ use App\Models\HydrationLog;
 use App\Models\WeightLog;
 use App\Services\AnalyticsService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -50,10 +51,33 @@ class TodayController extends Controller
 
         $activeWorkout = $user->workouts()->whereNull('finished_at')->first();
 
-        $recentWeights = $user->weightLogs()->latest('logged_date')->take(7)->get();
-        $latestWeight = $recentWeights->first();
-        $avg7d = $recentWeights->isNotEmpty() ? round($recentWeights->avg('weight_kg'), 1) : $user->profile?->current_weight_kg;
-        $weightDelta = ($latestWeight && $avg7d) ? round($latestWeight->weight_kg - $avg7d, 1) : 0;
+        $recentWeightsDesc = $user->weightLogs()
+            ->reorder('logged_date', 'desc')
+            ->take(14)
+            ->get();
+        $latestWeight = $recentWeightsDesc->first();
+        $todayWeight = $recentWeightsDesc->first(
+            fn ($w) => Carbon::parse($w->logged_date)->toDateString() === $today
+        );
+        $profileWeight = $user->profile?->current_weight_kg !== null
+            ? (float) $user->profile->current_weight_kg
+            : null;
+        $currentWeight = $latestWeight ? (float) $latestWeight->weight_kg : $profileWeight;
+
+        // 7-day delta: compare latest daily log against earliest log within last 7 days (or profile baseline)
+        $cutoff7d = Carbon::today()->subDays(7)->toDateString();
+        $window7d = $recentWeightsDesc->filter(
+            fn ($w) => Carbon::parse($w->logged_date)->toDateString() >= $cutoff7d
+        );
+        $baseline7d = $window7d->count() >= 2
+            ? (float) $window7d->last()->weight_kg
+            : $profileWeight;
+        $weightDelta7d = ($currentWeight !== null && $baseline7d !== null)
+            ? round($currentWeight - $baseline7d, 1)
+            : 0.0;
+        $weightDeltaStart = ($currentWeight !== null && $profileWeight !== null)
+            ? round($currentWeight - $profileWeight, 1)
+            : 0.0;
 
         $proteinLeft = max(0, (int) ($user->profile?->target_protein_g ?? 175) - (int) round($meals->sum('protein_g')));
         $insightLine = $lowestMuscle
@@ -63,6 +87,7 @@ class TodayController extends Controller
         $gymDays = $user->profile?->preferredGymDays() ?? [1, 2, 4, 5];
 
         return Inertia::render('Today/Index', [
+            'todayDate' => $today,
             'todayDateLabel' => Carbon::today()->format('D, M j'),
             'isScheduledToday' => $isScheduledToday,
             'gymDays' => $gymDays,
@@ -77,41 +102,76 @@ class TodayController extends Controller
             'nextRoutine' => $nextRoutine,
             'activeWorkout' => $activeWorkout,
             'weekStrip' => $calendar['week'],
+            'weeklyMuscles' => $muscles,
             'streak' => $calendar['all_time']['current_streak'],
             'sessionsThisWeek' => collect($calendar['week'])->where('has_gym', true)->count(),
             'weight' => [
-                'current' => $latestWeight?->weight_kg ?? $user->profile?->current_weight_kg,
-                'delta_7d' => $weightDelta,
+                'current' => $currentWeight,
+                'profile_baseline' => $profileWeight,
+                'today_logged' => $todayWeight !== null,
+                'today_weight' => $todayWeight ? (float) $todayWeight->weight_kg : null,
+                'latest_date' => $latestWeight ? Carbon::parse($latestWeight->logged_date)->toDateString() : null,
+                'delta_7d' => $weightDelta7d,
+                'delta_start' => $weightDeltaStart,
+                'logs_count' => $user->weightLogs()->count(),
             ],
             'insightLine' => $insightLine,
         ]);
     }
 
-    public function quickHydration(Request $request): RedirectResponse
+    public function quickHydration(Request $request): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['amount_ml' => ['required', 'integer', 'min:50', 'max:2000']]);
+        $today = Carbon::today()->toDateString();
+
         HydrationLog::create([
             'user_id' => $request->user()->id,
-            'logged_date' => Carbon::today()->toDateString(),
+            'logged_date' => $today,
             'amount_ml' => $data['amount_ml'],
         ]);
+
+        if ($request->wantsJson()) {
+            $total = (int) $request->user()->hydrationLogs()
+                ->whereDate('logged_date', $today)
+                ->sum('amount_ml');
+
+            return response()->json(['water_ml' => $total]);
+        }
 
         return back();
     }
 
     public function quickWeight(Request $request): RedirectResponse
     {
-        $data = $request->validate(['weight_kg' => ['required', 'numeric', 'min:30', 'max:250']]);
+        $data = $request->validate([
+            'weight_kg' => ['required', 'numeric', 'min:30', 'max:250'],
+            'logged_date' => ['nullable', 'date', 'before_or_equal:today'],
+        ]);
         $user = $request->user();
+        $date = ! empty($data['logged_date'])
+            ? Carbon::parse($data['logged_date'])->toDateString()
+            : Carbon::today()->toDateString();
 
         WeightLog::updateOrCreate(
-            ['user_id' => $user->id, 'logged_date' => Carbon::today()->toDateString()],
-            ['weight_kg' => $data['weight_kg']]
+            ['user_id' => $user->id, 'logged_date' => $date],
+            ['weight_kg' => round((float) $data['weight_kg'], 1)]
         );
 
-        $user->profile?->update(['current_weight_kg' => $data['weight_kg']]);
         AnalyticsService::forgetAiContextCache($user->id);
 
-        return back()->with('success', "Body weight logged at {$data['weight_kg']} kg.");
+        $dateLabel = $date === Carbon::today()->toDateString()
+            ? 'today'
+            : Carbon::parse($date)->format('M j');
+
+        return back()->with('success', "Daily weight logged for {$dateLabel}: {$data['weight_kg']} kg.");
+    }
+
+    public function deleteWeight(Request $request, WeightLog $weightLog): RedirectResponse
+    {
+        abort_unless($weightLog->user_id === $request->user()->id, 403);
+        $weightLog->delete();
+        AnalyticsService::forgetAiContextCache($request->user()->id);
+
+        return back()->with('success', 'Weight log entry deleted.');
     }
 }

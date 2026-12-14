@@ -42,6 +42,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/today', [TodayController::class, 'index'])->name('today');
         Route::post('/today/hydration', [TodayController::class, 'quickHydration'])->name('today.hydration');
         Route::post('/today/weight', [TodayController::class, 'quickWeight'])->name('today.weight');
+        Route::delete('/today/weight/{weightLog}', [TodayController::class, 'deleteWeight'])->name('today.weight.delete');
 
         // Tab 2: Train (Gym Tracker + Proof Photos)
         Route::get('/train', [TrainController::class, 'index'])->name('train.index');

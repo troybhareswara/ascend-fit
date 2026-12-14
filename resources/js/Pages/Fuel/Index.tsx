@@ -122,9 +122,86 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
     const [multiplier, setMultiplier] = useState(1);
 
     const [manualOpen, setManualOpen] = useState(false);
+    const [waterMl, setWaterMl] = useState(summary.water_ml);
+    const [localMeals, setLocalMeals] = useState(meals);
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
     const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+    useEffect(() => {
+        setWaterMl(summary.water_ml);
+    }, [summary.water_ml]);
+
+    useEffect(() => {
+        setLocalMeals(meals);
+    }, [meals]);
+
+    const addHydration = async (amountMl = 250) => {
+        setWaterMl((prev) => prev + amountMl);
+        try {
+            const res = await fetch('/today/hydration', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    ...getCsrfHeaders(),
+                },
+                body: JSON.stringify({ amount_ml: amountMl }),
+            });
+            if (res.ok) {
+                const json = await res.json();
+                if (typeof json.water_ml === 'number') setWaterMl(json.water_ml);
+            } else {
+                setWaterMl((prev) => Math.max(0, prev - amountMl));
+            }
+        } catch {
+            setWaterMl((prev) => Math.max(0, prev - amountMl));
+        }
+    };
+
+    const deleteMealOptimistic = (mealId: number) => {
+        const snapshot = localMeals;
+        setLocalMeals((prev) => prev.filter((m) => m.id !== mealId));
+        router.delete(`/fuel/meals/${mealId}`, {
+            preserveScroll: true,
+            onError: () => setLocalMeals(snapshot),
+        });
+    };
+
+    const displayCalories = localMeals.reduce((acc, m) => acc + m.calories, 0);
+    const displayProtein = Math.round(localMeals.reduce((acc, m) => acc + m.protein_g, 0) * 10) / 10;
+    const displayCarbs = Math.round(localMeals.reduce((acc, m) => acc + m.carbs_g, 0) * 10) / 10;
+    const displayFat = Math.round(localMeals.reduce((acc, m) => acc + m.fat_g, 0) * 10) / 10;
+
+    // Trigger deep-linked Quick Log / Scan Meal sheets after initial paint so spring enter runs smoothly
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const params = new URLSearchParams(window.location.search);
+        const action = params.get('action');
+        if (action !== 'scan' && action !== 'log') return;
+
+        params.delete('action');
+        const nextSearch = params.toString();
+        const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState(window.history.state, '', cleanUrl);
+
+        let raf2 = 0;
+        const raf1 = window.requestAnimationFrame(() => {
+            raf2 = window.requestAnimationFrame(() => {
+                if (action === 'scan') {
+                    setCameraOpen(true);
+                } else if (action === 'log') {
+                    setManualOpen(true);
+                }
+            });
+        });
+
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            if (raf2) window.cancelAnimationFrame(raf2);
+        };
+    }, []);
 
     const manualForm = useForm({
         logged_date: date,
@@ -303,6 +380,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
     const nd = summary.nutrition_details;
 
     return (
+        <>
         <motion.div variants={pageVariants} initial="initial" animate="animate" className="space-y-4 pb-6">
             {/* Header + Date Navigator */}
             <motion.header variants={cardVariants} className="flex items-center justify-between pt-2">
@@ -369,7 +447,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                 <div className="flex items-baseline justify-between">
                     <div className="flex items-baseline gap-1.5">
                         <span className="font-mono text-3xl font-bold text-[#FAFAFA] tabular-nums">
-                            {summary.calories.toLocaleString()}
+                            {displayCalories.toLocaleString()}
                         </span>
                         <span className="font-mono text-xs text-[#A1A1AA] tabular-nums">
                             / {targetKcal.toLocaleString()} kcal
@@ -384,9 +462,9 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
 
                 <div className="mt-4 grid grid-cols-3 gap-3">
                     {[
-                        ['PROTEIN', summary.protein_g, targetP, '#FFFFFF'],
-                        ['CARBS', summary.carbs_g, targetC, '#A1A1AA'],
-                        ['FAT', summary.fat_g, targetF, '#71717A'],
+                        ['PROTEIN', displayProtein, targetP, '#FFFFFF'],
+                        ['CARBS', displayCarbs, targetC, '#A1A1AA'],
+                        ['FAT', displayFat, targetF, '#71717A'],
                     ].map(([label, val, max, color]) => {
                         const pct = Math.min(100, Math.round(((val as number) / Math.max(1, max as number)) * 100));
                         return (
@@ -417,11 +495,12 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                         COMPLETE NUTRITION PROFILE
                     </span>
                     <button
-                        onClick={() => router.post('/today/hydration', { amount_ml: 250 }, { preserveScroll: true })}
+                        type="button"
+                        onClick={() => addHydration(250)}
                         className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[10.5px] font-semibold text-[#FAFAFA] hover:text-[#22C55E]"
                     >
                         <Droplets className="h-3.5 w-3.5" />
-                        {(summary.water_ml / 1000).toFixed(2)}/{(targetWater / 1000).toFixed(1)}L (+250)
+                        {(waterMl / 1000).toFixed(2)}/{(targetWater / 1000).toFixed(1)}L (+250)
                     </button>
                 </div>
 
@@ -475,7 +554,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             <motion.section variants={cardVariants} className="space-y-2.5">
                 <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
-                        TODAY&apos;S MEALS ({meals.length})
+                        TODAY&apos;S MEALS ({localMeals.length})
                     </span>
                     <button
                         onClick={() => setManualOpen(true)}
@@ -485,13 +564,13 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                     </button>
                 </div>
 
-                {meals.length === 0 ? (
+                {localMeals.length === 0 ? (
                     <div className="rounded-2xl border border-[#27272A] bg-[#111114] p-5 text-center text-xs text-[#71717A]">
                         No meals logged today yet. Tap <strong>Scan Meal</strong> to snap your plate.
                     </div>
                 ) : (
                     <AnimatePresence initial={false}>
-                        {meals.map((meal) => (
+                        {localMeals.map((meal) => (
                             <motion.div
                                 key={meal.id}
                                 layout
@@ -525,7 +604,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                     </div>
                                     <motion.button
                                         whileTap={{ scale: 0.88 }}
-                                        onClick={() => router.delete(`/fuel/meals/${meal.id}`, { preserveScroll: true })}
+                                        onClick={() => deleteMealOptimistic(meal.id)}
                                         aria-label="Delete meal"
                                         className="cursor-pointer p-1 text-[#52525B] hover:text-[#EF4444]"
                                     >
@@ -538,17 +617,21 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                 )}
             </motion.section>
 
+            </motion.div>
+
             {/* ================================================================= */}
             {/* FULLSCREEN CAMERA VIEWFINDER (07A) + GEMINI REVIEW SHEET (07)    */}
+            {/* Rendered outside transformed page container for true fixed 60fps  */}
             {/* ================================================================= */}
             <AnimatePresence>
                 {cameraOpen && (
                     <motion.div
-                        initial={{ opacity: 0, y: 30 }}
+                        key="fuel-camera-modal"
+                        initial={{ opacity: 0, y: 24 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 24 }}
+                        exit={{ opacity: 0, y: 20 }}
                         transition={SPRING_SHEET}
-                        className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col bg-[#09090B] text-[#FAFAFA]"
+                        className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col bg-[#09090B] text-[#FAFAFA] will-change-transform"
                     >
                         <div className="mx-auto flex h-full w-full max-w-md flex-col px-4 py-3">
                             {/* Top Camera HUD */}
@@ -932,11 +1015,15 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             {/* Manual & Saved Presets Sheet */}
             <AnimatePresence>
                 {manualOpen && (
-                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
+                    <motion.div
+                        key="fuel-manual-sheet"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+                    >
+                        <div
                             onClick={() => setManualOpen(false)}
                             className="fixed inset-0 bg-black/80"
                         />
@@ -945,8 +1032,9 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                             animate={{ y: 0 }}
                             exit={{ y: '100%' }}
                             transition={SPRING_SHEET}
-                            className="safe-bottom relative z-10 max-h-[86vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
+                            className="safe-bottom relative z-10 max-h-[86vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 will-change-transform sm:rounded-[26px] sm:border"
                         >
+                            <div className="mx-auto -mt-2 h-1 w-10 rounded-full bg-[#3F3F46] sm:hidden" />
                             <div className="flex items-center justify-between">
                                 <h3 className="text-base font-semibold text-[#FAFAFA]">Add Manual / Saved Meals</h3>
                                 <button onClick={() => setManualOpen(false)} className="cursor-pointer text-[#A1A1AA]">
@@ -1065,10 +1153,10 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                 </motion.button>
                             </form>
                         </motion.div>
-                    </div>
+                    </motion.div>
                 )}
             </AnimatePresence>
-        </motion.div>
+        </>
     );
 }
 

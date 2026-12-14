@@ -78,10 +78,15 @@ class OnboardingController extends Controller
             ]
         );
 
-        WeightLog::updateOrCreate(
-            ['user_id' => $user->id, 'logged_date' => Carbon::today()->toDateString()],
-            ['weight_kg' => $data['current_weight_kg'], 'body_fat_pct' => $data['body_fat_pct'] ?? null]
-        );
+        // Seed initial Day-1 baseline weight log only if user has no daily weight logs yet
+        if ($user->weightLogs()->doesntExist()) {
+            WeightLog::create([
+                'user_id' => $user->id,
+                'logged_date' => Carbon::today()->toDateString(),
+                'weight_kg' => $data['current_weight_kg'],
+                'body_fat_pct' => $data['body_fat_pct'] ?? null,
+            ]);
+        }
 
         UserIntegration::firstOrCreate(['user_id' => $user->id]);
         $calculator->seedDefaultRoutinesForUser($user);

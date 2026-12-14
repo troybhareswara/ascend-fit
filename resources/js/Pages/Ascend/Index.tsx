@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2 } from 'lucide-react';
@@ -37,6 +37,7 @@ interface HeatmapCell {
 
 interface Props {
     initialTab: 'muscles' | 'calendar' | 'goals';
+    todayDate: string;
     muscleMap: {
         range: 'week' | 'month' | 'year' | 'all';
         mode: 'target' | 'distribution';
@@ -144,12 +145,32 @@ const AnnualHeatmapGrid = memo(function AnnualHeatmapGrid({
     );
 });
 
-function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGoals, proofPhotos }: Props) {
+function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs, strengthGoals, proofPhotos }: Props) {
     const { props } = usePage<SharedProps>();
     const [tab, setTab] = useState<'muscles' | 'calendar' | 'goals'>(initialTab || 'muscles');
     const [tabDir, setTabDir] = useState(1);
     const [yearDir, setYearDir] = useState(1);
     const [selectedMuscle, setSelectedMuscle] = useState('chest');
+    const [selectedWeightId, setSelectedWeightId] = useState<number | null>(null);
+    const [localWeightLogs, setLocalWeightLogs] = useState(weightLogs);
+    const [addingWeight, setAddingWeight] = useState(false);
+
+    useEffect(() => {
+        setLocalWeightLogs(weightLogs);
+    }, [weightLogs]);
+
+    const deleteWeightOptimistic = (id: number) => {
+        const snapshot = localWeightLogs;
+        setLocalWeightLogs((prev) => prev.filter((w) => w.id !== id));
+        router.delete(`/today/weight/${id}`, {
+            preserveScroll: true,
+            onError: () => setLocalWeightLogs(snapshot),
+        });
+    };
+    const [newWeightKg, setNewWeightKg] = useState(
+        String(weightLogs[weightLogs.length - 1]?.weight_kg ?? props.profile?.current_weight_kg ?? 75)
+    );
+    const [newWeightDate, setNewWeightDate] = useState(todayDate);
 
     const switchMainTab = (next: 'muscles' | 'calendar' | 'goals') => {
         const order = { muscles: 0, calendar: 1, goals: 2 };
@@ -181,7 +202,11 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
     );
 
     const switchMuscleRange = (range: 'week' | 'month' | 'year' | 'all') => {
-        router.get('/ascend', { tab: 'muscles', range }, { preserveState: true, preserveScroll: true });
+        router.get(
+            '/ascend',
+            { tab: 'muscles', range },
+            { only: ['muscleMap'], preserveState: true, preserveScroll: true }
+        );
     };
 
     const switchHeatmapYear = (year: number) => {
@@ -190,6 +215,7 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
             '/ascend',
             { tab: 'calendar', year, month: calendar.month_param },
             {
+                only: ['calendar'],
                 preserveState: true,
                 preserveScroll: true,
                 onSuccess: () => setSelectedHeatCell(null),
@@ -197,21 +223,105 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
         );
     };
 
-    // Weight SVG polyline points
-    const weightPath = useMemo(() => {
-        if (weightLogs.length < 2) return null;
-        const vals = weightLogs.map((w) => w.weight_kg);
-        const min = Math.min(...vals) - 0.8;
-        const max = Math.max(...vals) + 0.8;
+    // Interactive Body Weight Trend Chart geometry (works for 1..30+ daily logs)
+    const weightChart = useMemo(() => {
+        if (localWeightLogs.length === 0) return null;
+
+        const padLeft = 36;
+        const padRight = 14;
+        const padTop = 14;
+        const padBottom = 26;
+        const width = 340;
+        const height = 132;
+        const plotW = width - padLeft - padRight;
+        const plotH = height - padTop - padBottom;
+
+        const vals = localWeightLogs.map((w) => w.weight_kg);
+        const rawMin = Math.min(...vals);
+        const rawMax = Math.max(...vals);
+        const padding = Math.max(0.6, (rawMax - rawMin) * 0.25);
+        const min = Math.floor((rawMin - padding) * 10) / 10;
+        const max = Math.ceil((rawMax + padding) * 10) / 10;
         const span = Math.max(0.5, max - min);
-        return weightLogs
-            .map((w, i) => {
-                const x = 8 + (i / (weightLogs.length - 1)) * 308;
-                const y = 56 - ((w.weight_kg - min) / span) * 46;
-                return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
-            })
+
+        const toY = (kg: number) => padTop + plotH - ((kg - min) / span) * plotH;
+
+        const points = localWeightLogs.map((w, i) => {
+            const x =
+                localWeightLogs.length === 1
+                    ? padLeft + plotW / 2
+                    : padLeft + (i / (localWeightLogs.length - 1)) * plotW;
+            const y = toY(w.weight_kg);
+            return { ...w, x, y };
+        });
+
+        const linePath = points
+            .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
             .join(' ');
-    }, [weightLogs]);
+
+        const baselineY = padTop + plotH;
+        const areaPath =
+            points.length >= 2
+                ? `${linePath} L${points[points.length - 1].x.toFixed(1)} ${baselineY} L${points[0].x.toFixed(1)} ${baselineY} Z`
+                : null;
+
+        const targetKg = props.profile?.target_weight_kg ?? null;
+        const targetY =
+            targetKg !== null && targetKg >= min && targetKg <= max ? toY(targetKg) : null;
+
+        const startKg = props.profile?.current_weight_kg ?? localWeightLogs[0].weight_kg;
+        const latestLog = localWeightLogs[localWeightLogs.length - 1];
+        const totalDelta = Math.round((latestLog.weight_kg - startKg) * 10) / 10;
+
+        return {
+            width,
+            height,
+            padLeft,
+            padRight,
+            padTop,
+            baselineY,
+            min,
+            mid: Math.round(((min + max) / 2) * 10) / 10,
+            max,
+            points,
+            linePath,
+            areaPath,
+            targetKg,
+            targetY,
+            startKg,
+            latestLog,
+            totalDelta,
+        };
+    }, [localWeightLogs, props.profile?.current_weight_kg, props.profile?.target_weight_kg]);
+
+    const activeWeightPoint = useMemo(() => {
+        if (!weightChart || weightChart.points.length === 0) return null;
+        return (
+            weightChart.points.find((p) => p.id === selectedWeightId) ??
+            weightChart.points[weightChart.points.length - 1]
+        );
+    }, [weightChart, selectedWeightId]);
+
+    const formatShortDate = (dateStr: string) =>
+        new Date(`${dateStr}T00:00:00`).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+        });
+
+    const submitQuickWeight = (e: React.FormEvent) => {
+        e.preventDefault();
+        const kg = parseFloat(newWeightKg);
+        if (Number.isNaN(kg) || kg < 30 || kg > 250) return;
+
+        router.post(
+            '/today/weight',
+            { weight_kg: kg, logged_date: newWeightDate || todayDate },
+            {
+                preserveScroll: true,
+                onSuccess: () => setAddingWeight(false),
+            }
+        );
+    };
 
     return (
         <motion.div variants={pageVariants} initial="initial" animate="animate" className="space-y-4 pb-6">
@@ -700,34 +810,392 @@ function AscendContent({ initialTab, muscleMap, calendar, weightLogs, strengthGo
                         exit="exit"
                         className="space-y-4"
                     >
-                        {/* Weight Trend Card */}
-                        <section className="rounded-2xl border border-[#27272A] bg-[#111114] p-4">
-                            <div className="mb-3 flex items-center justify-between">
-                                <span className="font-mono text-[10px] font-semibold tracking-widest text-[#A1A1AA]">
-                                    BODY WEIGHT · {(props.profile?.goal_mode ?? 'cut').toUpperCase()} GOAL
-                                </span>
-                                <span className="font-mono text-xs font-bold text-[#22C55E] tabular-nums">
-                                    {props.profile?.current_weight_kg} → {props.profile?.target_weight_kg} kg
-                                </span>
+                        {/* Body Weight Trend Graph & Daily History */}
+                        <section className="space-y-3.5 rounded-2xl border border-[#27272A] bg-[#111114] p-4">
+                            <div className="flex items-center justify-between gap-2">
+                                <div>
+                                    <span className="font-mono text-[10px] font-semibold tracking-widest text-[#A1A1AA]">
+                                        BODY WEIGHT · {(props.profile?.goal_mode ?? 'cut').toUpperCase()} GOAL
+                                    </span>
+                                    <div className="mt-0.5 font-mono text-[10px] text-[#71717A] tabular-nums">
+                                        {localWeightLogs.length} daily {localWeightLogs.length === 1 ? 'log' : 'logs'} recorded
+                                    </div>
+                                </div>
+                                <motion.button
+                                    whileTap={TACTILE_TAP}
+                                    type="button"
+                                    onClick={() => {
+                                        setNewWeightKg(
+                                            String(
+                                                weightLogs[weightLogs.length - 1]?.weight_kg ??
+                                                    props.profile?.current_weight_kg ??
+                                                    75
+                                            )
+                                        );
+                                        setNewWeightDate(todayDate);
+                                        setAddingWeight((v) => !v);
+                                    }}
+                                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#3F3F46] bg-[#18181B] px-2.5 font-mono text-[10px] font-semibold text-[#FAFAFA] hover:border-[#FAFAFA]"
+                                >
+                                    <Plus className="h-3 w-3" />
+                                    Log Weight
+                                </motion.button>
                             </div>
 
-                            {weightPath ? (
-                                <svg viewBox="0 0 324 68" className="w-full" fill="none">
-                                    <line x1="0" y1="58" x2="324" y2="58" stroke="#3F3F46" strokeDasharray="4 4" />
-                                    <motion.path
-                                        initial={{ pathLength: 0 }}
-                                        animate={{ pathLength: 1 }}
-                                        transition={{ duration: 0.9, ease: EASE_ASCEND }}
-                                        d={weightPath}
-                                        stroke="#FAFAFA"
-                                        strokeWidth="2.2"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    />
-                                </svg>
+                            {/* 3-Column Start / Latest / Target Summary */}
+                            <div className="grid grid-cols-3 gap-2">
+                                <div className="rounded-xl border border-[#27272A] bg-[#09090B] px-3 py-2">
+                                    <div className="font-mono text-[8.5px] text-[#71717A]">START (PROFILE)</div>
+                                    <div className="mt-0.5 font-mono text-sm font-bold text-[#D4D4D8] tabular-nums">
+                                        {props.profile?.current_weight_kg ?? '—'} kg
+                                    </div>
+                                </div>
+                                <div className="rounded-xl border border-[#3F3F46] bg-[#18181B] px-3 py-2">
+                                    <div className="font-mono text-[8.5px] text-[#A1A1AA]">LATEST LOG</div>
+                                    <div className="mt-0.5 flex items-baseline gap-1.5 font-mono text-sm font-bold text-[#FAFAFA] tabular-nums">
+                                        <span>
+                                            {weightChart?.latestLog.weight_kg ??
+                                                props.profile?.current_weight_kg ??
+                                                '—'}{' '}
+                                            kg
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="rounded-xl border border-[#27272A] bg-[#09090B] px-3 py-2">
+                                    <div className="font-mono text-[8.5px] text-[#71717A]">TARGET</div>
+                                    <div className="mt-0.5 font-mono text-sm font-bold text-[#22C55E] tabular-nums">
+                                        {props.profile?.target_weight_kg ?? '—'} kg
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Optional Inline Daily Weight Logger */}
+                            {addingWeight && (
+                                <form
+                                    onSubmit={submitQuickWeight}
+                                    className="space-y-2 rounded-xl border border-[#3F3F46] bg-[#09090B] p-3"
+                                >
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div>
+                                            <label className="mb-1 block font-mono text-[9px] text-[#71717A]">
+                                                WEIGHT (KG)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                step="0.1"
+                                                min="30"
+                                                max="250"
+                                                required
+                                                value={newWeightKg}
+                                                onChange={(e) => setNewWeightKg(e.target.value)}
+                                                className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] px-2.5 font-mono text-xs font-bold text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block font-mono text-[9px] text-[#71717A]">
+                                                DATE
+                                            </label>
+                                            <input
+                                                type="date"
+                                                max={todayDate}
+                                                value={newWeightDate}
+                                                onChange={(e) => setNewWeightDate(e.target.value)}
+                                                className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] px-2 font-mono text-xs text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setAddingWeight(false)}
+                                            className="h-9 flex-1 cursor-pointer rounded-lg border border-[#27272A] text-xs text-[#A1A1AA]"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="h-9 flex-1 cursor-pointer rounded-lg bg-[#FAFAFA] text-xs font-semibold text-[#09090B]"
+                                        >
+                                            Save Entry
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+
+                            {/* Interactive Monochrome SVG Area & Line Chart */}
+                            {weightChart ? (
+                                <div className="space-y-2">
+                                    <div className="rounded-xl border border-[#27272A]/80 bg-[#09090B] px-2 pt-2.5 pb-1.5">
+                                        <svg
+                                            viewBox={`0 0 ${weightChart.width} ${weightChart.height}`}
+                                            className="w-full overflow-visible"
+                                            fill="none"
+                                        >
+                                            <defs>
+                                                <linearGradient id="ascendWeightFill" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="0%" stopColor="#FAFAFA" stopOpacity="0.22" />
+                                                    <stop offset="100%" stopColor="#FAFAFA" stopOpacity="0.0" />
+                                                </linearGradient>
+                                            </defs>
+
+                                            {/* Horizontal Grid Lines + Y-Axis Labels */}
+                                            {[
+                                                { y: weightChart.padTop, label: weightChart.max },
+                                                {
+                                                    y: (weightChart.padTop + weightChart.baselineY) / 2,
+                                                    label: weightChart.mid,
+                                                },
+                                                { y: weightChart.baselineY, label: weightChart.min },
+                                            ].map((tick, idx) => (
+                                                <g key={idx}>
+                                                    <line
+                                                        x1={weightChart.padLeft}
+                                                        y1={tick.y}
+                                                        x2={weightChart.width - weightChart.padRight}
+                                                        y2={tick.y}
+                                                        stroke="#27272A"
+                                                        strokeDasharray={idx === 2 ? undefined : '3 3'}
+                                                        strokeWidth="1"
+                                                    />
+                                                    <text
+                                                        x={weightChart.padLeft - 6}
+                                                        y={tick.y + 3}
+                                                        textAnchor="end"
+                                                        fill="#71717A"
+                                                        fontSize="8.5"
+                                                        fontFamily="Inter, system-ui, sans-serif"
+                                                    >
+                                                        {tick.label.toFixed(1)}
+                                                    </text>
+                                                </g>
+                                            ))}
+
+                                            {/* Optional Target Weight Reference Line */}
+                                            {weightChart.targetY !== null && weightChart.targetKg !== null && (
+                                                <g>
+                                                    <line
+                                                        x1={weightChart.padLeft}
+                                                        y1={weightChart.targetY}
+                                                        x2={weightChart.width - weightChart.padRight}
+                                                        y2={weightChart.targetY}
+                                                        stroke="#22C55E"
+                                                        strokeOpacity="0.55"
+                                                        strokeDasharray="4 4"
+                                                        strokeWidth="1"
+                                                    />
+                                                    <text
+                                                        x={weightChart.width - weightChart.padRight}
+                                                        y={weightChart.targetY - 3}
+                                                        textAnchor="end"
+                                                        fill="#22C55E"
+                                                        fontSize="7.5"
+                                                        fontFamily="Inter, system-ui, sans-serif"
+                                                    >
+                                                        GOAL {weightChart.targetKg}
+                                                    </text>
+                                                </g>
+                                            )}
+
+                                            {/* Gradient Area Under Trend Line */}
+                                            {weightChart.areaPath && (
+                                                <path d={weightChart.areaPath} fill="url(#ascendWeightFill)" />
+                                            )}
+
+                                            {/* Trend Polyline */}
+                                            {weightChart.points.length >= 2 && (
+                                                <motion.path
+                                                    initial={{ pathLength: 0 }}
+                                                    animate={{ pathLength: 1 }}
+                                                    transition={{ duration: 0.65, ease: EASE_ASCEND }}
+                                                    d={weightChart.linePath}
+                                                    stroke="#FAFAFA"
+                                                    strokeWidth="2.2"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                />
+                                            )}
+
+                                            {/* Interactive Data Points */}
+                                            {weightChart.points.map((pt) => {
+                                                const isActive = activeWeightPoint?.id === pt.id;
+                                                return (
+                                                    <g
+                                                        key={pt.id}
+                                                        className="cursor-pointer"
+                                                        onClick={() => setSelectedWeightId(pt.id)}
+                                                    >
+                                                        <circle cx={pt.x} cy={pt.y} r="10" fill="transparent" />
+                                                        {isActive && (
+                                                            <circle
+                                                                cx={pt.x}
+                                                                cy={pt.y}
+                                                                r="6.5"
+                                                                fill="#22C55E"
+                                                                fillOpacity="0.22"
+                                                            />
+                                                        )}
+                                                        <circle
+                                                            cx={pt.x}
+                                                            cy={pt.y}
+                                                            r={isActive ? 4 : 2.8}
+                                                            fill={isActive ? '#22C55E' : '#FAFAFA'}
+                                                            stroke="#09090B"
+                                                            strokeWidth="1.4"
+                                                        />
+                                                    </g>
+                                                );
+                                            })}
+
+                                            {/* X-Axis Date Labels */}
+                                            {weightChart.points.length === 1 ? (
+                                                <text
+                                                    x={weightChart.points[0].x}
+                                                    y={weightChart.height - 6}
+                                                    textAnchor="middle"
+                                                    fill="#71717A"
+                                                    fontSize="8.5"
+                                                    fontFamily="Inter, system-ui, sans-serif"
+                                                >
+                                                    {formatShortDate(weightChart.points[0].logged_date)}
+                                                </text>
+                                            ) : (
+                                                <>
+                                                    <text
+                                                        x={weightChart.points[0].x}
+                                                        y={weightChart.height - 6}
+                                                        textAnchor="start"
+                                                        fill="#71717A"
+                                                        fontSize="8.5"
+                                                        fontFamily="Inter, system-ui, sans-serif"
+                                                    >
+                                                        {formatShortDate(weightChart.points[0].logged_date)}
+                                                    </text>
+                                                    {weightChart.points.length >= 3 && (
+                                                        <text
+                                                            x={
+                                                                weightChart.points[
+                                                                    Math.floor(weightChart.points.length / 2)
+                                                                ].x
+                                                            }
+                                                            y={weightChart.height - 6}
+                                                            textAnchor="middle"
+                                                            fill="#71717A"
+                                                            fontSize="8.5"
+                                                            fontFamily="Inter, system-ui, sans-serif"
+                                                        >
+                                                            {formatShortDate(
+                                                                weightChart.points[
+                                                                    Math.floor(weightChart.points.length / 2)
+                                                                ].logged_date
+                                                            )}
+                                                        </text>
+                                                    )}
+                                                    <text
+                                                        x={weightChart.points[weightChart.points.length - 1].x}
+                                                        y={weightChart.height - 6}
+                                                        textAnchor="end"
+                                                        fill="#71717A"
+                                                        fontSize="8.5"
+                                                        fontFamily="Inter, system-ui, sans-serif"
+                                                    >
+                                                        {formatShortDate(
+                                                            weightChart.points[weightChart.points.length - 1]
+                                                                .logged_date
+                                                        )}
+                                                    </text>
+                                                </>
+                                            )}
+                                        </svg>
+
+                                        {/* Selected Point Readout Bar */}
+                                        {activeWeightPoint && (
+                                            <div className="mt-1 flex items-center justify-between border-t border-[#27272A]/70 px-1.5 pt-2 font-mono text-[10px]">
+                                                <span className="text-[#A1A1AA]">
+                                                    {new Date(`${activeWeightPoint.logged_date}T00:00:00`).toLocaleDateString(
+                                                        'en-US',
+                                                        { weekday: 'short', month: 'short', day: 'numeric' }
+                                                    )}
+                                                    {' · '}
+                                                    <strong className="text-[#FAFAFA] tabular-nums">
+                                                        {activeWeightPoint.weight_kg} kg
+                                                    </strong>
+                                                </span>
+                                                <span
+                                                    className={`font-semibold tabular-nums ${
+                                                        weightChart.totalDelta === 0
+                                                            ? 'text-[#71717A]'
+                                                            : 'text-[#22C55E]'
+                                                    }`}
+                                                >
+                                                    {weightChart.totalDelta > 0
+                                                        ? `+${weightChart.totalDelta}`
+                                                        : weightChart.totalDelta}{' '}
+                                                    kg vs start
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {weightChart.points.length === 1 && (
+                                        <p className="text-center font-mono text-[10px] text-[#71717A]">
+                                            Log another day from Today or above to draw your daily trend line.
+                                        </p>
+                                    )}
+
+                                    {/* Recent Daily Weight History */}
+                                    <div className="space-y-1 pt-1">
+                                        <div className="font-mono text-[9.5px] font-semibold tracking-widest text-[#71717A]">
+                                            RECENT DAILY LOGS
+                                        </div>
+                                        {[...localWeightLogs]
+                                            .reverse()
+                                            .slice(0, 7)
+                                            .map((entry, idx, arr) => {
+                                                const prev = arr[idx + 1];
+                                                const diff = prev
+                                                    ? Math.round((entry.weight_kg - prev.weight_kg) * 10) / 10
+                                                    : null;
+                                                return (
+                                                    <div
+                                                        key={entry.id}
+                                                        className="flex items-center justify-between rounded-xl border border-[#27272A]/80 bg-[#09090B] px-3 py-2"
+                                                    >
+                                                        <span className="font-mono text-[11px] text-[#A1A1AA]">
+                                                            {new Date(
+                                                                `${entry.logged_date}T00:00:00`
+                                                            ).toLocaleDateString('en-US', {
+                                                                weekday: 'short',
+                                                                month: 'short',
+                                                                day: 'numeric',
+                                                            })}
+                                                        </span>
+                                                        <div className="flex items-center gap-2.5">
+                                                            {diff !== null && diff !== 0 && (
+                                                                <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
+                                                                    {diff > 0 ? `+${diff}` : diff} kg
+                                                                </span>
+                                                            )}
+                                                            <span className="font-mono text-xs font-bold text-[#FAFAFA] tabular-nums">
+                                                                {entry.weight_kg} kg
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                aria-label="Delete weight log"
+                                                                onClick={() => deleteWeightOptimistic(entry.id)}
+                                                                className="cursor-pointer p-1 text-[#52525B] transition-colors hover:text-[#EF4444]"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                    </div>
+                                </div>
                             ) : (
                                 <div className="py-5 text-center font-mono text-xs text-[#71717A]">
-                                    Log at least 2 days of body weight to see your trend chart.
+                                    No daily weight logs yet. Log your daily weight on Today to start tracking your
+                                    trend.
                                 </div>
                             )}
                         </section>

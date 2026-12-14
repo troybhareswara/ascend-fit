@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\StrengthGoal;
 use App\Services\AnalyticsService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -22,11 +23,17 @@ class AscendController extends Controller
 
         return Inertia::render('Ascend/Index', [
             'initialTab' => $request->query('tab', 'muscles'),
-            'muscleMap' => $analytics->getMuscleMap($user, $range),
-            'calendar' => $analytics->getCalendarData($user, $month, $year),
-            'weightLogs' => $user->weightLogs()->take(30)->get(),
-            'strengthGoals' => $user->strengthGoals()->get(),
-            'proofPhotos' => $user->workoutPhotos()->with('workout:id,name,started_at,total_volume_kg,pr_count')->take(24)->get(),
+            'todayDate' => Carbon::today()->toDateString(),
+            'muscleMap' => fn () => $analytics->getMuscleMap($user, $range),
+            'calendar' => fn () => $analytics->getCalendarData($user, $month, $year),
+            'weightLogs' => fn () => $user->weightLogs()
+                ->reorder('logged_date', 'desc')
+                ->take(30)
+                ->get()
+                ->reverse()
+                ->values(),
+            'strengthGoals' => fn () => $user->strengthGoals()->get(),
+            'proofPhotos' => fn () => $user->workoutPhotos()->with('workout:id,name,started_at,total_volume_kg,pr_count')->take(24)->get(),
         ]);
     }
 

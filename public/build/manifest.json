@@ -1,97 +1,118 @@
 {
-  "_AppLayout-D3n3H0mT.js": {
-    "file": "assets/AppLayout-D3n3H0mT.js",
+  "_AppLayout-DJWv0tlF.js": {
+    "file": "assets/AppLayout-DJWv0tlF.js",
     "name": "AppLayout",
     "imports": [
       "resources/js/app.tsx",
-      "_check-DnW_7mKW.js",
-      "_LogoApex-BQSVDVJ2.js"
+      "_check-Dmx--Yyi.js",
+      "_LogoApex-Rigp4KD6.js"
     ]
   },
-  "_ExercisePickerList-_l7hH1BR.js": {
-    "file": "assets/ExercisePickerList-_l7hH1BR.js",
+  "_ExercisePickerList-Cnv80sRV.js": {
+    "file": "assets/ExercisePickerList-Cnv80sRV.js",
     "name": "ExercisePickerList",
     "imports": [
       "resources/js/app.tsx",
-      "_check-DnW_7mKW.js",
-      "_AppLayout-D3n3H0mT.js"
+      "_check-Dmx--Yyi.js",
+      "_AppLayout-DJWv0tlF.js"
     ]
   },
-  "_LogoApex-BQSVDVJ2.js": {
-    "file": "assets/LogoApex-BQSVDVJ2.js",
+  "_LogoApex-Rigp4KD6.js": {
+    "file": "assets/LogoApex-Rigp4KD6.js",
     "name": "LogoApex",
     "imports": [
       "resources/js/app.tsx"
     ]
   },
-  "_arrow-left-Ch_gQdQd.js": {
-    "file": "assets/arrow-left-Ch_gQdQd.js",
+  "_MuscleMapSvg-B2OAAdw4.js": {
+    "file": "assets/MuscleMapSvg-B2OAAdw4.js",
+    "name": "MuscleMapSvg",
+    "imports": [
+      "resources/js/app.tsx"
+    ]
+  },
+  "_arrow-left-DExrWHn1.js": {
+    "file": "assets/arrow-left-DExrWHn1.js",
     "name": "arrow-left",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_calendar-days-Dinqy2Ev.js": {
-    "file": "assets/calendar-days-Dinqy2Ev.js",
+  "_calendar-days-CEtgbEFb.js": {
+    "file": "assets/calendar-days-CEtgbEFb.js",
     "name": "calendar-days",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_check-DnW_7mKW.js": {
-    "file": "assets/check-DnW_7mKW.js",
+  "_camera-2YbziXT1.js": {
+    "file": "assets/camera-2YbziXT1.js",
+    "name": "camera",
+    "imports": [
+      "_check-Dmx--Yyi.js"
+    ]
+  },
+  "_check-Dmx--Yyi.js": {
+    "file": "assets/check-Dmx--Yyi.js",
     "name": "check",
     "imports": [
       "resources/js/app.tsx"
     ]
   },
-  "_chevron-right-Dk-p9Fzu.js": {
-    "file": "assets/chevron-right-Dk-p9Fzu.js",
+  "_chevron-left-Ca3bINNb.js": {
+    "file": "assets/chevron-left-Ca3bINNb.js",
+    "name": "chevron-left",
+    "imports": [
+      "_check-Dmx--Yyi.js"
+    ]
+  },
+  "_chevron-right-HEIELTey.js": {
+    "file": "assets/chevron-right-HEIELTey.js",
     "name": "chevron-right",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_download-CA_yZprc.js": {
-    "file": "assets/download-CA_yZprc.js",
+  "_download-9XBGl_YG.js": {
+    "file": "assets/download-9XBGl_YG.js",
     "name": "download",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_droplets-U38mB_gC.js": {
-    "file": "assets/droplets-U38mB_gC.js",
+  "_droplets-CWCo-TQc.js": {
+    "file": "assets/droplets-CWCo-TQc.js",
     "name": "droplets",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_navigation-DEjfqQCh.js": {
-    "file": "assets/navigation-DEjfqQCh.js",
+  "_navigation-Bf_T4IsN.js": {
+    "file": "assets/navigation-Bf_T4IsN.js",
     "name": "navigation",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_play-BGvL97Ut.js": {
-    "file": "assets/play-BGvL97Ut.js",
+  "_play-hBZsNZNt.js": {
+    "file": "assets/play-hBZsNZNt.js",
     "name": "play",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
-  "_runCard-En0I1Fpo.js": {
-    "file": "assets/runCard-En0I1Fpo.js",
+  "_runCard-Dk_49mXH.js": {
+    "file": "assets/runCard-Dk_49mXH.js",
     "name": "runCard",
     "imports": [
       "resources/js/app.tsx"
     ]
   },
-  "_trash-ZiZzlaxk.js": {
-    "file": "assets/trash-ZiZzlaxk.js",
+  "_trash-BuEWML-m.js": {
+    "file": "assets/trash-BuEWML-m.js",
     "name": "trash",
     "imports": [
-      "_check-DnW_7mKW.js"
+      "_check-Dmx--Yyi.js"
     ]
   },
   "node_modules/leaflet/dist/images/layers-2x.png": {
@@ -107,7 +128,7 @@
     "src": "node_modules/leaflet/dist/images/marker-icon.png"
   },
   "resources/css/app.css": {
-    "file": "assets/app-DFcz74-m.css",
+    "file": "assets/app-zWXFuaBi.css",
     "name": "app",
     "names": [
       "app.css"
@@ -121,132 +142,144 @@
     ]
   },
   "resources/js/Pages/Ascend/Index.tsx": {
-    "file": "assets/Index-Dt4egHpg.js",
+    "file": "assets/Index-COx-vKBB.js",
     "name": "Index",
     "src": "resources/js/Pages/Ascend/Index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_trash-ZiZzlaxk.js",
-      "_chevron-right-Dk-p9Fzu.js",
-      "_AppLayout-D3n3H0mT.js",
-      "_check-DnW_7mKW.js"
+      "_camera-2YbziXT1.js",
+      "_chevron-left-Ca3bINNb.js",
+      "_chevron-right-HEIELTey.js",
+      "_AppLayout-DJWv0tlF.js",
+      "_check-Dmx--Yyi.js",
+      "_trash-BuEWML-m.js",
+      "_MuscleMapSvg-B2OAAdw4.js"
     ]
   },
   "resources/js/Pages/Auth/SignIn.tsx": {
-    "file": "assets/SignIn-DPDRXyOO.js",
+    "file": "assets/SignIn-6_GtKetp.js",
     "name": "SignIn",
     "src": "resources/js/Pages/Auth/SignIn.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_LogoApex-BQSVDVJ2.js"
+      "_LogoApex-Rigp4KD6.js"
     ]
   },
   "resources/js/Pages/Fuel/Index.tsx": {
-    "file": "assets/Index-CHIu3nCt.js",
+    "file": "assets/Index-DKZHcLPb.js",
     "name": "Index",
     "src": "resources/js/Pages/Fuel/Index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_trash-ZiZzlaxk.js",
-      "_chevron-right-Dk-p9Fzu.js",
-      "_droplets-U38mB_gC.js",
-      "_check-DnW_7mKW.js",
-      "_AppLayout-D3n3H0mT.js"
+      "_camera-2YbziXT1.js",
+      "_chevron-left-Ca3bINNb.js",
+      "_chevron-right-HEIELTey.js",
+      "_droplets-CWCo-TQc.js",
+      "_check-Dmx--Yyi.js",
+      "_AppLayout-DJWv0tlF.js",
+      "_trash-BuEWML-m.js"
     ]
   },
   "resources/js/Pages/Onboarding/Index.tsx": {
-    "file": "assets/Index-CZx39uzx.js",
+    "file": "assets/Index-CodwtzvU.js",
     "name": "Index",
     "src": "resources/js/Pages/Onboarding/Index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_arrow-left-Ch_gQdQd.js",
-      "_check-DnW_7mKW.js"
+      "_arrow-left-DExrWHn1.js",
+      "_check-Dmx--Yyi.js"
     ]
   },
   "resources/js/Pages/Settings/Index.tsx": {
-    "file": "assets/Index-CcViRWzi.js",
+    "file": "assets/Index-DwkrA-CR.js",
     "name": "Index",
     "src": "resources/js/Pages/Settings/Index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_calendar-days-Dinqy2Ev.js",
-      "_check-DnW_7mKW.js",
-      "_navigation-DEjfqQCh.js",
-      "_AppLayout-D3n3H0mT.js"
+      "_calendar-days-CEtgbEFb.js",
+      "_check-Dmx--Yyi.js",
+      "_navigation-Bf_T4IsN.js",
+      "_AppLayout-DJWv0tlF.js"
     ]
   },
   "resources/js/Pages/Today/Index.tsx": {
-    "file": "assets/Index-BzAy2TCd.js",
+    "file": "assets/Index-BXHpJ8Ap.js",
     "name": "Index",
     "src": "resources/js/Pages/Today/Index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_droplets-U38mB_gC.js",
-      "_play-BGvL97Ut.js",
-      "_AppLayout-D3n3H0mT.js",
-      "_check-DnW_7mKW.js",
-      "_LogoApex-BQSVDVJ2.js"
+      "_camera-2YbziXT1.js",
+      "_chevron-right-HEIELTey.js",
+      "_droplets-CWCo-TQc.js",
+      "_navigation-Bf_T4IsN.js",
+      "_play-hBZsNZNt.js",
+      "_AppLayout-DJWv0tlF.js",
+      "_check-Dmx--Yyi.js",
+      "_LogoApex-Rigp4KD6.js",
+      "_MuscleMapSvg-B2OAAdw4.js"
     ]
   },
   "resources/js/Pages/Train/Active.tsx": {
-    "file": "assets/Active-SKs3S6ea.js",
+    "file": "assets/Active-CoSPmXRs.js",
     "name": "Active",
     "src": "resources/js/Pages/Train/Active.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_arrow-left-Ch_gQdQd.js",
-      "_trash-ZiZzlaxk.js",
-      "_check-DnW_7mKW.js",
-      "_download-CA_yZprc.js",
-      "_AppLayout-D3n3H0mT.js",
-      "_ExercisePickerList-_l7hH1BR.js",
-      "_LogoApex-BQSVDVJ2.js"
+      "_arrow-left-DExrWHn1.js",
+      "_camera-2YbziXT1.js",
+      "_check-Dmx--Yyi.js",
+      "_download-9XBGl_YG.js",
+      "_AppLayout-DJWv0tlF.js",
+      "_trash-BuEWML-m.js",
+      "_ExercisePickerList-Cnv80sRV.js",
+      "_LogoApex-Rigp4KD6.js"
     ]
   },
   "resources/js/Pages/Train/Index.tsx": {
-    "file": "assets/Index-CpYM1Nnk.js",
+    "file": "assets/Index-D6_bsEYa.js",
     "name": "Index",
     "src": "resources/js/Pages/Train/Index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_calendar-days-Dinqy2Ev.js",
-      "_trash-ZiZzlaxk.js",
-      "_navigation-DEjfqQCh.js",
-      "_check-DnW_7mKW.js",
-      "_play-BGvL97Ut.js",
-      "_AppLayout-D3n3H0mT.js",
-      "_ExercisePickerList-_l7hH1BR.js",
-      "_runCard-En0I1Fpo.js"
+      "_calendar-days-CEtgbEFb.js",
+      "_camera-2YbziXT1.js",
+      "_navigation-Bf_T4IsN.js",
+      "_check-Dmx--Yyi.js",
+      "_play-hBZsNZNt.js",
+      "_AppLayout-DJWv0tlF.js",
+      "_trash-BuEWML-m.js",
+      "_ExercisePickerList-Cnv80sRV.js",
+      "_runCard-Dk_49mXH.js"
     ]
   },
   "resources/js/Pages/Train/Run.tsx": {
-    "file": "assets/Run-2Ef_tTuD.js",
+    "file": "assets/Run-CVftNfPa.js",
     "name": "Run",
     "src": "resources/js/Pages/Train/Run.tsx",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.tsx",
-      "_arrow-left-Ch_gQdQd.js",
-      "_trash-ZiZzlaxk.js",
-      "_download-CA_yZprc.js",
-      "_check-DnW_7mKW.js",
-      "_navigation-DEjfqQCh.js",
-      "_play-BGvL97Ut.js",
-      "_AppLayout-D3n3H0mT.js",
-      "_runCard-En0I1Fpo.js"
+      "_arrow-left-DExrWHn1.js",
+      "_camera-2YbziXT1.js",
+      "_download-9XBGl_YG.js",
+      "_check-Dmx--Yyi.js",
+      "_navigation-Bf_T4IsN.js",
+      "_play-hBZsNZNt.js",
+      "_trash-BuEWML-m.js",
+      "_AppLayout-DJWv0tlF.js",
+      "_runCard-Dk_49mXH.js"
     ]
   },
   "resources/js/app.tsx": {
-    "file": "assets/app-7E9tGVar.js",
+    "file": "assets/app-DgeZGTj1.js",
     "name": "app",
     "src": "resources/js/app.tsx",
     "isEntry": true,
