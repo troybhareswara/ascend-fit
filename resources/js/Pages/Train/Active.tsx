@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Camera, Check, Disc3, Download, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Download, ImagePlus, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { ExercisePickerList } from '@/components/ExercisePickerList';
 import { LogoApex } from '@/components/LogoApex';
@@ -60,18 +60,8 @@ const SET_TYPE_CYCLE: Record<WorkoutSetRow['set_type'], WorkoutSetRow['set_type'
     failure: 'working',
 };
 
-function calculatePlates(targetKg: number): number[] {
-    const bar = 20;
-    let perSide = Math.max(0, (targetKg - bar) / 2);
-    const available = [25, 20, 15, 10, 5, 2.5, 1.25];
-    const plates: number[] = [];
-    for (const p of available) {
-        while (perSide >= p - 0.01) {
-            plates.push(p);
-            perSide -= p;
-        }
-    }
-    return plates;
+function formatDraftNumber(val: number): string {
+    return val > 0 ? String(val) : '';
 }
 
 function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) {
@@ -85,6 +75,16 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
     );
     const [notes, setNotes] = useState(workout.notes ?? '');
     const [sets, setSets] = useState<WorkoutSetRow[]>(workout.sets);
+    const [drafts, setDrafts] = useState<Record<number, { weight: string; reps: string }>>(() => {
+        const init: Record<number, { weight: string; reps: string }> = {};
+        for (const s of workout.sets) {
+            init[s.id] = {
+                weight: formatDraftNumber(s.weight_kg),
+                reps: formatDraftNumber(s.reps),
+            };
+        }
+        return init;
+    });
     const [photos, setPhotos] = useState<ProofPhoto[]>(workout.photos);
     const [elapsedSec, setElapsedSec] = useState(() =>
         isEditing
@@ -92,11 +92,18 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
             : Math.max(0, Math.floor((Date.now() - new Date(workout.started_at).getTime()) / 1000))
     );
     const [showAddEx, setShowAddEx] = useState(false);
-    const [plateWeight, setPlateWeight] = useState<number | null>(null);
     const [showFinish, setShowFinish] = useState(false);
     const [showCancelConfirm, setShowCancelConfirm] = useState(false);
     const [uploadingPhoto, setUploadingPhoto] = useState(false);
-    const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const galleryInputRef = useRef<HTMLInputElement | null>(null);
+    const cameraInputRef = useRef<HTMLInputElement | null>(null);
+    const saveTimersRef = useRef<Record<number, number>>({});
+
+    useEffect(() => {
+        return () => {
+            Object.values(saveTimersRef.current).forEach((t) => window.clearTimeout(t));
+        };
+    }, []);
 
     useEffect(() => {
         if (isEditing) return;
@@ -157,7 +164,46 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
 
         if (res.ok) {
             const updated: WorkoutSetRow = await res.json();
-            setSets((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+            setSets((prev) => prev.map((s) => (s.id === updated.id ? { ...s, estimated_1rm: updated.estimated_1rm, is_pr: updated.is_pr } : s)));
+        }
+    };
+
+    const handleNumericDraftChange = (
+        row: WorkoutSetRow,
+        field: 'weight' | 'reps',
+        rawValue: string
+    ) => {
+        const cleaned =
+            field === 'weight'
+                ? rawValue.replace(',', '.').replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1')
+                : rawValue.replace(/[^0-9]/g, '');
+
+        setDrafts((prev) => ({
+            ...prev,
+            [row.id]: {
+                weight: field === 'weight' ? cleaned : (prev[row.id]?.weight ?? formatDraftNumber(row.weight_kg)),
+                reps: field === 'reps' ? cleaned : (prev[row.id]?.reps ?? formatDraftNumber(row.reps)),
+            },
+        }));
+
+        const num = field === 'weight' ? parseFloat(cleaned) || 0 : parseInt(cleaned, 10) || 0;
+        const patch: Partial<WorkoutSetRow> = field === 'weight' ? { weight_kg: num } : { reps: num };
+        const updatedRow = { ...row, ...patch };
+        setSets((prev) => prev.map((s) => (s.id === row.id ? updatedRow : s)));
+
+        if (saveTimersRef.current[row.id]) {
+            window.clearTimeout(saveTimersRef.current[row.id]);
+        }
+        saveTimersRef.current[row.id] = window.setTimeout(() => {
+            persistSet(updatedRow, patch);
+        }, 350);
+    };
+
+    const flushNumericDraft = (row: WorkoutSetRow) => {
+        if (saveTimersRef.current[row.id]) {
+            window.clearTimeout(saveTimersRef.current[row.id]);
+            delete saveTimersRef.current[row.id];
+            persistSet(row, {});
         }
     };
 
@@ -175,11 +221,22 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
         if (res.ok) {
             const created: WorkoutSetRow = await res.json();
             setSets((prev) => [...prev, created]);
+            setDrafts((prev) => ({
+                ...prev,
+                [created.id]: {
+                    weight: formatDraftNumber(created.weight_kg),
+                    reps: formatDraftNumber(created.reps),
+                },
+            }));
             setShowAddEx(false);
         }
     };
 
     const removeSet = async (setId: number) => {
+        if (saveTimersRef.current[setId]) {
+            window.clearTimeout(saveTimersRef.current[setId]);
+            delete saveTimersRef.current[setId];
+        }
         setSets((prev) => prev.filter((s) => s.id !== setId));
         await fetch(`/train/active/${workout.id}/sets/${setId}`, {
             method: 'DELETE',
@@ -188,20 +245,26 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
         });
     };
 
-    const handleProofUpload = async (file: File) => {
+    const handleProofUpload = async (files: FileList | File[]) => {
+        const remainingSlots = Math.max(0, 4 - photos.length);
+        const list = Array.from(files).slice(0, remainingSlots);
+        if (list.length === 0) return;
+
         setUploadingPhoto(true);
         try {
-            const formData = new FormData();
-            formData.append('photo', file);
-            const res = await fetch(`/train/active/${workout.id}/photos`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json', ...getCsrfHeaders() },
-                body: formData,
-            });
-            if (res.ok) {
-                const uploaded: ProofPhoto = await res.json();
-                setPhotos((prev) => [...prev, uploaded]);
+            for (const file of list) {
+                const formData = new FormData();
+                formData.append('photo', file);
+                const res = await fetch(`/train/active/${workout.id}/photos`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json', ...getCsrfHeaders() },
+                    body: formData,
+                });
+                if (res.ok) {
+                    const uploaded: ProofPhoto = await res.json();
+                    setPhotos((prev) => [...prev, uploaded]);
+                }
             }
         } finally {
             setUploadingPhoto(false);
@@ -247,6 +310,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
     };
 
     return (
+        <>
         <motion.div variants={pageVariants} initial="initial" animate="animate" className="space-y-4 pb-8">
             {/* Sticky Workout Header */}
             <header className="flex items-center justify-between gap-2 pt-2">
@@ -349,21 +413,12 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             variants={cardVariants}
                             className="rounded-2xl border border-[#27272A] bg-[#111114] p-3.5"
                         >
-                            <div className="mb-3 flex items-start justify-between gap-2">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-[#FAFAFA]">{exercise.name}</h2>
-                                    <p className="font-mono text-[10px] text-[#71717A] uppercase">
-                                        {exercise.primary_muscle.replace('_', ' ')} 1.0x
-                                        {best1rm > 0 ? ` · Est 1RM ${best1rm} kg` : ''}
-                                    </p>
-                                </div>
-                                <button
-                                    onClick={() => setPlateWeight(exSets[exSets.length - 1]?.weight_kg || 60)}
-                                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-2.5 font-mono text-[10px] text-[#A1A1AA] hover:text-[#FAFAFA]"
-                                >
-                                    <Disc3 className="h-3 w-3" />
-                                    Plates
-                                </button>
+                            <div className="mb-3">
+                                <h2 className="text-sm font-semibold text-[#FAFAFA]">{exercise.name}</h2>
+                                <p className="font-mono text-[10px] text-[#71717A] uppercase">
+                                    {exercise.primary_muscle.replace('_', ' ')} 1.0x
+                                    {best1rm > 0 ? ` · Est 1RM ${best1rm} kg` : ''}
+                                </p>
                             </div>
 
                             {/* Table Columns */}
@@ -428,22 +483,23 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                             </div>
 
                                             <input
-                                                type="number"
-                                                step="0.5"
-                                                value={row.weight_kg}
-                                                onChange={(e) =>
-                                                    persistSet(row, { weight_kg: parseFloat(e.target.value) || 0 })
-                                                }
-                                                className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] text-center font-mono text-xs font-semibold text-[#FAFAFA] tabular-nums focus:border-[#FAFAFA] focus:outline-none"
+                                                type="text"
+                                                inputMode="decimal"
+                                                placeholder="—"
+                                                value={drafts[row.id]?.weight ?? formatDraftNumber(row.weight_kg)}
+                                                onChange={(e) => handleNumericDraftChange(row, 'weight', e.target.value)}
+                                                onBlur={() => flushNumericDraft(row)}
+                                                className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] text-center font-mono text-xs font-semibold text-[#FAFAFA] placeholder-[#52525B] tabular-nums focus:border-[#FAFAFA] focus:outline-none"
                                             />
 
                                             <input
-                                                type="number"
-                                                value={row.reps}
-                                                onChange={(e) =>
-                                                    persistSet(row, { reps: parseInt(e.target.value, 10) || 0 })
-                                                }
-                                                className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] text-center font-mono text-xs font-semibold text-[#FAFAFA] tabular-nums focus:border-[#FAFAFA] focus:outline-none"
+                                                type="text"
+                                                inputMode="numeric"
+                                                placeholder="—"
+                                                value={drafts[row.id]?.reps ?? formatDraftNumber(row.reps)}
+                                                onChange={(e) => handleNumericDraftChange(row, 'reps', e.target.value)}
+                                                onBlur={() => flushNumericDraft(row)}
+                                                className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] text-center font-mono text-xs font-semibold text-[#FAFAFA] placeholder-[#52525B] tabular-nums focus:border-[#FAFAFA] focus:outline-none"
                                             />
 
                                             <motion.button
@@ -451,7 +507,13 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                                 animate={row.completed ? { scale: [1, 1.15, 1] } : { scale: 1 }}
                                                 transition={{ duration: 0.24, ease: EASE_ASCEND }}
                                                 type="button"
-                                                onClick={() => persistSet(row, { completed: !row.completed })}
+                                                onClick={() => {
+                                                    if (saveTimersRef.current[row.id]) {
+                                                        window.clearTimeout(saveTimersRef.current[row.id]);
+                                                        delete saveTimersRef.current[row.id];
+                                                    }
+                                                    persistSet(row, { completed: !row.completed });
+                                                }}
                                                 className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg font-mono text-[10px] font-bold transition-colors ${
                                                     row.completed
                                                         ? 'bg-[#22C55E] text-[#09090B]'
@@ -495,6 +557,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                     {isEditing ? 'Delete Session' : 'Cancel Workout'}
                 </motion.button>
             </div>
+        </motion.div>
 
             {/* Cancel / Delete Confirmation Sheet */}
             <AnimatePresence>
@@ -583,59 +646,6 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                 exercises={exerciseLibrary}
                                 onSelect={(id) => addSet(id)}
                             />
-                        </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
-
-            {/* Plate Calculator Sheet */}
-            <AnimatePresence>
-                {plateWeight !== null && (
-                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            onClick={() => setPlateWeight(null)}
-                            className="fixed inset-0 bg-black/80"
-                        />
-                        <motion.div
-                            initial={{ y: '100%' }}
-                            animate={{ y: 0 }}
-                            exit={{ y: '100%' }}
-                            transition={SPRING_SHEET}
-                            className="relative z-10 w-full max-w-sm rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
-                        >
-                            <div className="mb-4 flex items-center justify-between">
-                                <h3 className="font-mono text-xs font-semibold tracking-widest text-[#A1A1AA]">
-                                    BARBELL PLATE CALCULATOR (20KG BAR)
-                                </h3>
-                                <button onClick={() => setPlateWeight(null)} className="cursor-pointer text-[#A1A1AA]">
-                                    <X className="h-4 w-4" />
-                                </button>
-                            </div>
-                            <input
-                                type="number"
-                                step="2.5"
-                                value={plateWeight}
-                                onChange={(e) => setPlateWeight(parseFloat(e.target.value) || 0)}
-                                className="mb-4 h-12 w-full rounded-xl border border-[#3F3F46] bg-[#09090B] text-center font-mono text-2xl font-bold text-[#FAFAFA]"
-                            />
-                            <div className="mb-2 font-mono text-[10px] text-[#71717A]">PER SIDE:</div>
-                            <div className="flex flex-wrap gap-2">
-                                {calculatePlates(plateWeight).length === 0 ? (
-                                    <span className="font-mono text-xs text-[#71717A]">Empty 20kg barbell</span>
-                                ) : (
-                                    calculatePlates(plateWeight).map((p, idx) => (
-                                        <span
-                                            key={idx}
-                                            className="rounded-lg border border-[#3F3F46] bg-[#18181B] px-3 py-1.5 font-mono text-xs font-bold text-[#FAFAFA]"
-                                        >
-                                            {p} kg
-                                        </span>
-                                    ))
-                                )}
-                            </div>
                         </motion.div>
                     </div>
                 )}
@@ -751,27 +761,55 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                         </div>
                                     ))}
                                     {photos.length < 4 && (
-                                        <button
-                                            type="button"
-                                            disabled={uploadingPhoto}
-                                            onClick={() => fileInputRef.current?.click()}
-                                            className="flex h-17 w-17 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#3F3F46] bg-[#111114] text-[#A1A1AA] hover:border-[#FAFAFA] hover:text-[#FAFAFA]"
-                                        >
-                                            <Plus className="h-5 w-5" />
-                                            <span className="font-mono text-[9px]">
-                                                {uploadingPhoto ? '...' : 'Photo'}
-                                            </span>
-                                        </button>
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={uploadingPhoto}
+                                                onClick={() => galleryInputRef.current?.click()}
+                                                className="flex h-17 w-17 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#3F3F46] bg-[#111114] text-[#A1A1AA] hover:border-[#FAFAFA] hover:text-[#FAFAFA]"
+                                            >
+                                                <ImagePlus className="h-4 w-4" />
+                                                <span className="font-mono text-[9px]">
+                                                    {uploadingPhoto ? '...' : 'Gallery'}
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={uploadingPhoto}
+                                                onClick={() => cameraInputRef.current?.click()}
+                                                className="flex h-17 w-17 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#3F3F46] bg-[#111114] text-[#A1A1AA] hover:border-[#FAFAFA] hover:text-[#FAFAFA]"
+                                            >
+                                                <Camera className="h-4 w-4" />
+                                                <span className="font-mono text-[9px]">
+                                                    {uploadingPhoto ? '...' : 'Camera'}
+                                                </span>
+                                            </button>
+                                        </>
                                     )}
                                     <input
-                                        ref={fileInputRef}
+                                        ref={galleryInputRef}
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        className="hidden"
+                                        onChange={(e) => {
+                                            if (e.target.files?.length) {
+                                                handleProofUpload(e.target.files);
+                                                e.target.value = '';
+                                            }
+                                        }}
+                                    />
+                                    <input
+                                        ref={cameraInputRef}
                                         type="file"
                                         accept="image/*"
                                         capture="environment"
                                         className="hidden"
                                         onChange={(e) => {
-                                            const f = e.target.files?.[0];
-                                            if (f) handleProofUpload(f);
+                                            if (e.target.files?.length) {
+                                                handleProofUpload(e.target.files);
+                                                e.target.value = '';
+                                            }
                                         }}
                                     />
                                 </div>
@@ -809,7 +847,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                     </div>
                 )}
             </AnimatePresence>
-        </motion.div>
+        </>
     );
 }
 

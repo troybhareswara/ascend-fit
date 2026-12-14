@@ -150,7 +150,7 @@ class TrainController extends Controller
                         'set_number' => $i + 1,
                         'set_type' => 'working',
                         'weight_kg' => $prev?->weight_kg ?? 0,
-                        'reps' => $prev?->reps ?? 8,
+                        'reps' => $prev?->reps ?? 0,
                         'completed' => false,
                     ]);
                 }
@@ -216,8 +216,8 @@ class TrainController extends Controller
             'exercise_id' => $data['exercise_id'],
             'set_number' => $nextNum,
             'set_type' => $data['set_type'] ?? 'working',
-            'weight_kg' => $data['weight_kg'] ?? ($lastSet?->weight_kg ?? 20),
-            'reps' => $data['reps'] ?? ($lastSet?->reps ?? 8),
+            'weight_kg' => $data['weight_kg'] ?? ($lastSet?->weight_kg ?? 0),
+            'reps' => $data['reps'] ?? ($lastSet?->reps ?? 0),
             'completed' => false,
         ]);
 

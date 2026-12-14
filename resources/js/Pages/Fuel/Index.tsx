@@ -122,11 +122,13 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
     const [multiplier, setMultiplier] = useState(1);
 
     const [manualOpen, setManualOpen] = useState(false);
+    const [liveViewfinder, setLiveViewfinder] = useState(false);
     const [waterMl, setWaterMl] = useState(summary.water_ml);
     const [localMeals, setLocalMeals] = useState(meals);
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
     const galleryInputRef = useRef<HTMLInputElement | null>(null);
+    const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
         setWaterMl(summary.water_ml);
@@ -215,9 +217,10 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
         save_as_preset: false,
     });
 
-    // Manage live camera stream when Camera Viewfinder 07A opens
+    // Only request live browser getUserMedia stream when user explicitly enables Live Cam
+    // (Default Native Camera mode avoids iOS Safari PWA repeated permission popups!)
     useEffect(() => {
-        if (!cameraOpen || scanMode === 'text' || aiResult || previewDataUrl) {
+        if (!cameraOpen || !liveViewfinder || scanMode === 'text' || aiResult || previewDataUrl) {
             streamRef.current?.getTracks().forEach((t) => t.stop());
             streamRef.current = null;
             return;
@@ -237,7 +240,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                     }
                 })
                 .catch(() => {
-                    // Graceful fallback: user can tap Gallery / native file picker
+                    setLiveViewfinder(false);
                 });
         }
         return () => {
@@ -245,7 +248,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             streamRef.current?.getTracks().forEach((t) => t.stop());
             streamRef.current = null;
         };
-    }, [cameraOpen, scanMode, aiResult, previewDataUrl]);
+    }, [cameraOpen, liveViewfinder, scanMode, aiResult, previewDataUrl]);
 
     const runGeminiScan = async (imageBase64?: string) => {
         setScanError(null);
@@ -285,7 +288,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             if (textMeal.trim()) await runGeminiScan();
             return;
         }
-        if (videoRef.current && videoRef.current.videoWidth > 0) {
+        if (liveViewfinder && videoRef.current && videoRef.current.videoWidth > 0) {
             try {
                 const video = videoRef.current;
                 const scale = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight));
@@ -295,7 +298,6 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                 canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
                 const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
 
-                // Tactile still-photo shutter blink + freeze frame immediately (stops live camera recording feel)
                 setShutterFlash(true);
                 window.setTimeout(() => setShutterFlash(false), 160);
                 video.pause();
@@ -309,7 +311,8 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                 setScanError(err instanceof Error ? err.message : 'Failed to capture camera frame.');
             }
         } else {
-            galleryInputRef.current?.click();
+            // Native OS Camera (zero iOS PWA permission prompts + native HDR & autofocus)
+            nativeCameraInputRef.current?.click();
         }
     };
 
@@ -317,6 +320,8 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
         setScanError(null);
         try {
             const b64 = await compressImageToBase64(file, 768);
+            setShutterFlash(true);
+            window.setTimeout(() => setShutterFlash(false), 160);
             setPreviewDataUrl(b64);
             await runGeminiScan(b64);
         } catch (err) {
@@ -634,8 +639,8 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                         className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col bg-[#09090B] text-[#FAFAFA] will-change-transform"
                     >
                         <div className="mx-auto flex h-full w-full max-w-md flex-col px-4 py-3">
-                            {/* Top Camera HUD */}
-                            <div className="mb-2.5 flex items-center justify-between gap-2">
+                            {/* Clean Top Header */}
+                            <div className="mb-3 flex items-center justify-between gap-2">
                                 <button
                                     type="button"
                                     aria-label="Close scanner"
@@ -648,29 +653,48 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                             setCameraOpen(false);
                                         }
                                     }}
-                                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
+                                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
                                 >
                                     <X className="h-4 w-4" />
                                 </button>
 
-                                <div className="flex min-w-0 items-center gap-2 rounded-full border border-[#3F3F46] bg-[#111114] px-3.5 py-1.5">
-                                    <span
-                                        className={`h-2 w-2 shrink-0 rounded-full ${
-                                            integrations?.gemini_connected ? 'bg-[#22C55E]' : 'bg-[#F59E0B]'
-                                        }`}
-                                    />
-                                    <span className="truncate font-mono text-[10.5px] font-semibold">
-                                        {aiResult
-                                            ? `Vision AI · ${aiResult.confidence}%`
-                                            : integrations?.gemini_vision_model || 'Vision AI · Max Detail'}
-                                    </span>
+                                <div className="min-w-0 text-center">
+                                    <div className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
+                                        {aiResult ? 'Review Nutrition' : 'Scan Meal'}
+                                    </div>
+                                    <div className="mt-0.5 flex items-center justify-center gap-1.5 font-mono text-[10px] text-[#71717A]">
+                                        <span
+                                            className={`h-1.5 w-1.5 rounded-full ${
+                                                integrations?.gemini_connected ? 'bg-[#22C55E]' : 'bg-[#F59E0B]'
+                                            }`}
+                                        />
+                                        <span className="truncate">
+                                            {aiResult
+                                                ? `${aiResult.confidence}% confidence`
+                                                : integrations?.gemini_vision_model || 'Gemini Vision'}
+                                        </span>
+                                    </div>
                                 </div>
 
-                                <div className="w-10 shrink-0" aria-hidden="true" />
+                                {!aiResult && !previewDataUrl && scanMode !== 'text' ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setLiveViewfinder((v) => !v)}
+                                        className={`h-9 shrink-0 cursor-pointer rounded-full border px-3 font-mono text-[10px] font-semibold transition-colors ${
+                                            liveViewfinder
+                                                ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
+                                                : 'border-[#27272A] bg-[#111114] text-[#A1A1AA] hover:text-[#FAFAFA]'
+                                        }`}
+                                    >
+                                        {liveViewfinder ? 'Native' : 'Live'}
+                                    </button>
+                                ) : (
+                                    <div className="w-9 shrink-0" aria-hidden="true" />
+                                )}
                             </div>
 
-                            {/* Clean 4-Segment Meal Slot Bar (replaces native select bug on iOS) */}
-                            <div className="mb-3 grid grid-cols-4 gap-1 rounded-2xl border border-[#27272A] bg-[#111114] p-1">
+                            {/* Clean 4-Segment Meal Slot Selector */}
+                            <div className="mb-3 grid grid-cols-4 gap-1 rounded-xl border border-[#27272A] bg-[#111114] p-1">
                                 {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map((slot) => {
                                     const active = mealSlot === slot;
                                     return (
@@ -678,7 +702,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                             key={slot}
                                             type="button"
                                             onClick={() => setMealSlot(slot)}
-                                            className={`relative flex h-9 cursor-pointer items-center justify-center rounded-xl font-mono text-[10.5px] font-semibold uppercase tracking-wide transition-colors ${
+                                            className={`relative flex h-8 cursor-pointer items-center justify-center rounded-lg font-mono text-[10px] font-semibold uppercase tracking-wide transition-colors ${
                                                 active
                                                     ? 'text-[#09090B]'
                                                     : 'text-[#71717A] hover:text-[#D4D4D8]'
@@ -688,7 +712,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                                 <motion.span
                                                     layoutId="scanner-meal-slot"
                                                     transition={SPRING_SNAPPY}
-                                                    className="absolute inset-0 rounded-xl bg-[#FAFAFA]"
+                                                    className="absolute inset-0 rounded-lg bg-[#FAFAFA]"
                                                 />
                                             )}
                                             <span className="relative z-10">{slot}</span>
@@ -698,28 +722,61 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                             </div>
 
                             {!aiResult ? (
-                                /* CAMERA VIEWFINDER 07A */
                                 <>
-                                    <div className="relative flex flex-1 flex-col items-center justify-between overflow-hidden rounded-[26px] border border-[#3F3F46] bg-gradient-to-b from-[#18181B] via-[#111114] to-[#09090B] p-4">
-                                        {scanMode !== 'text' ? (
-                                            <>
-                                                {previewDataUrl ? (
-                                                    <img
-                                                        src={previewDataUrl}
-                                                        alt="Captured meal"
-                                                        className="absolute inset-0 h-full w-full object-cover"
-                                                    />
-                                                ) : (
-                                                    <video
-                                                        ref={videoRef}
-                                                        autoPlay
-                                                        playsInline
-                                                        muted
-                                                        className="absolute inset-0 h-full w-full object-cover opacity-85"
+                                    {/* Compact 3-Mode Switcher (Photo · Label · Text) */}
+                                    <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl border border-[#27272A]/80 bg-[#09090B] p-1">
+                                        {[
+                                            ['photo', 'Photo'],
+                                            ['label', 'Label'],
+                                            ['text', 'Text'],
+                                        ].map(([m, label]) => (
+                                            <button
+                                                key={m}
+                                                type="button"
+                                                onClick={() => setScanMode(m as typeof scanMode)}
+                                                className={`relative h-8 cursor-pointer rounded-lg text-xs font-semibold transition-colors ${
+                                                    scanMode === m ? 'text-[#FAFAFA]' : 'text-[#71717A] hover:text-[#A1A1AA]'
+                                                }`}
+                                            >
+                                                {scanMode === m && (
+                                                    <motion.span
+                                                        layoutId="fuel-scan-mode-pill"
+                                                        transition={SPRING_SNAPPY}
+                                                        className="absolute inset-0 rounded-lg border border-[#3F3F46] bg-[#18181B]"
                                                     />
                                                 )}
+                                                <span className="relative z-10">{label}</span>
+                                            </button>
+                                        ))}
+                                    </div>
 
-                                                {/* Instant Still-Camera Shutter Flash */}
+                                    {/* Center Stage */}
+                                    <div className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-[26px] border border-[#27272A] bg-[#111114] p-5">
+                                        {scanMode === 'text' ? (
+                                            <div className="flex h-full flex-col justify-between gap-3">
+                                                <div>
+                                                    <div className="font-mono text-[10px] font-semibold tracking-widest text-[#71717A]">
+                                                        DESCRIBE YOUR MEAL
+                                                    </div>
+                                                    <p className="mt-1 text-xs text-[#A1A1AA]">
+                                                        Type ingredients and approximate portions for instant macro &amp; micronutrient estimates.
+                                                    </p>
+                                                </div>
+                                                <textarea
+                                                    rows={5}
+                                                    value={textMeal}
+                                                    onChange={(e) => setTextMeal(e.target.value)}
+                                                    placeholder="e.g. 180g grilled chicken breast, 150g white rice, 2 boiled eggs, steamed broccoli"
+                                                    className="w-full flex-1 resize-none rounded-2xl border border-[#27272A] bg-[#09090B] p-4 text-sm text-[#FAFAFA] placeholder-[#52525B] focus:border-[#FAFAFA] focus:outline-none"
+                                                />
+                                            </div>
+                                        ) : previewDataUrl ? (
+                                            <>
+                                                <img
+                                                    src={previewDataUrl}
+                                                    alt="Captured meal"
+                                                    className="absolute inset-0 h-full w-full object-cover"
+                                                />
                                                 <AnimatePresence>
                                                     {shutterFlash && (
                                                         <motion.div
@@ -731,61 +788,69 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                                         />
                                                     )}
                                                 </AnimatePresence>
-
-                                                {/* Sleek Monochrome Scanning Sweep While Analyzing Frozen Photo */}
-                                                {analyzing && previewDataUrl && (
+                                                {analyzing && (
                                                     <motion.div
-                                                        initial={{ top: '8%' }}
-                                                        animate={{ top: ['8%', '88%', '8%'] }}
-                                                        transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                                                        className="pointer-events-none absolute right-4 left-4 z-20 h-[2px] bg-gradient-to-r from-transparent via-[#FAFAFA] to-transparent shadow-[0_0_12px_rgba(250,250,250,0.8)]"
+                                                        initial={{ top: '10%' }}
+                                                        animate={{ top: ['10%', '88%', '10%'] }}
+                                                        transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+                                                        className="pointer-events-none absolute right-5 left-5 z-20 h-[2px] bg-gradient-to-r from-transparent via-[#FAFAFA] to-transparent shadow-[0_0_12px_rgba(250,250,250,0.8)]"
                                                     />
                                                 )}
-
-                                                <div className="relative z-10 flex w-full items-center justify-between font-mono text-[9.5px] text-[#D4D4D8]">
-                                                    <span className="rounded bg-black/75 px-2 py-0.5">
-                                                        {previewDataUrl ? 'PHOTO CAPTURED' : '1.0× · PHOTO'}
-                                                    </span>
-                                                    <span className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-0.5">
-                                                        <Zap className="h-3 w-3" /> AUTO
-                                                    </span>
-                                                </div>
-
-                                                {/* Precision Plate Framing Reticle (only shown before snap) */}
-                                                {!previewDataUrl ? (
-                                                    <div className="relative z-10 flex items-center justify-center">
-                                                        <svg width="240" height="240" viewBox="0 0 268 268" fill="none">
-                                                            <path d="M12 48V24C12 17.4 17.4 12 24 12H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                            <path d="M220 12H244C250.6 12 256 17.4 256 24V48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                            <path d="M12 220V244C12 250.6 17.4 256 24 256H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                            <path d="M256 220V244C256 250.6 250.6 256 244 256H220" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                            <circle cx="134" cy="134" r="82" stroke="#FAFAFA" strokeOpacity="0.35" strokeWidth="1.2" strokeDasharray="5 5" />
-                                                            <line x1="126" y1="134" x2="142" y2="134" stroke="#FAFAFA" strokeWidth="1.2" strokeOpacity="0.7" />
-                                                            <line x1="134" y1="126" x2="134" y2="142" stroke="#FAFAFA" strokeWidth="1.2" strokeOpacity="0.7" />
-                                                        </svg>
+                                                <div className="relative z-10 mt-auto flex justify-center">
+                                                    <div className="inline-flex items-center gap-2 rounded-full border border-[#3F3F46] bg-[#09090B]/92 px-4 py-2 font-mono text-[11px] font-semibold text-[#FAFAFA] shadow-lg">
+                                                        <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+                                                        Analyzing nutrition...
                                                     </div>
-                                                ) : (
-                                                    <div className="relative z-10" />
-                                                )}
-
-                                                <div className="relative z-10 rounded-full border border-[#27272A] bg-[#09090B]/92 px-3.5 py-1.5 font-mono text-[10px] text-[#FAFAFA] shadow-md shadow-black/40">
-                                                    {analyzing
-                                                        ? 'Analyzing macros & micronutrients...'
-                                                        : 'Frame entire plate · Keep spoon visible for scale'}
+                                                </div>
+                                            </>
+                                        ) : liveViewfinder ? (
+                                            <>
+                                                <video
+                                                    ref={videoRef}
+                                                    autoPlay
+                                                    playsInline
+                                                    muted
+                                                    className="absolute inset-0 h-full w-full object-cover"
+                                                />
+                                                <div className="relative z-10 flex flex-1 items-center justify-center">
+                                                    <svg width="210" height="210" viewBox="0 0 268 268" fill="none">
+                                                        <path d="M12 48V24C12 17.4 17.4 12 24 12H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                        <path d="M220 12H244C250.6 12 256 17.4 256 24V48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                        <path d="M12 220V244C12 250.6 17.4 256 24 256H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                        <path d="M256 220V244C256 250.6 250.6 256 244 256H220" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
+                                                    </svg>
                                                 </div>
                                             </>
                                         ) : (
-                                            <div className="flex h-full w-full flex-col justify-center gap-3 px-2">
-                                                <div className="font-mono text-[10px] tracking-widest text-[#A1A1AA]">
-                                                    QUICK TEXT LOG (FLASH-LITE)
+                                            /* Clean Minimalist Native Camera Stage (Zero Clutter) */
+                                            <div className="flex h-full flex-col justify-between">
+                                                <div className="flex flex-1 flex-col items-center justify-center px-3 text-center">
+                                                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#3F3F46] bg-[#18181B] text-[#FAFAFA]">
+                                                        <Camera className="h-7 w-7" strokeWidth={1.75} />
+                                                    </div>
+                                                    <h3 className="mt-4 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+                                                        {scanMode === 'label'
+                                                            ? 'Scan Nutrition Label'
+                                                            : 'Snap Your Meal'}
+                                                    </h3>
+                                                    <p className="mt-1.5 max-w-[260px] text-xs leading-relaxed text-[#A1A1AA]">
+                                                        {scanMode === 'label'
+                                                            ? 'Photograph the packaged Nutrition Facts table clearly in focus.'
+                                                            : 'Frame the entire plate in good lighting for accurate calories, macros & micronutrients.'}
+                                                    </p>
                                                 </div>
-                                                <textarea
-                                                    rows={4}
-                                                    value={textMeal}
-                                                    onChange={(e) => setTextMeal(e.target.value)}
-                                                    placeholder="Example: 180g grilled chicken breast, 150g white rice, 2 boiled eggs, steamed broccoli"
-                                                    className="w-full rounded-2xl border border-[#3F3F46] bg-[#09090B] p-4 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#FAFAFA] focus:outline-none"
-                                                />
+
+                                                {/* Clean Optional Context Note tucked neatly inside card */}
+                                                <div className="flex items-center gap-2.5 rounded-xl border border-[#27272A] bg-[#09090B] px-3.5 py-2.5">
+                                                    <PenLine className="h-3.5 w-3.5 shrink-0 text-[#71717A]" />
+                                                    <input
+                                                        type="text"
+                                                        value={contextNote}
+                                                        onChange={(e) => setContextNote(e.target.value)}
+                                                        placeholder='Optional note (e.g. "half rice, low oil")'
+                                                        className="w-full bg-transparent text-xs text-[#FAFAFA] placeholder-[#52525B] focus:outline-none"
+                                                    />
+                                                </div>
                                             </div>
                                         )}
                                     </div>
@@ -801,90 +866,112 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                         </div>
                                     )}
 
-                                    {/* Mode Switcher with smooth spring pill */}
-                                    <div className="mt-3 grid grid-cols-3 gap-1 rounded-full border border-[#27272A] bg-[#09090B] p-1">
-                                        {[
-                                            ['photo', 'Photo Scan'],
-                                            ['label', 'Nutrition Label'],
-                                            ['text', 'Quick Text'],
-                                        ].map(([m, label]) => (
-                                            <button
-                                                key={m}
+                                    {/* Clean Bottom Action Dock (Single Clear CTA, Zero Duplication) */}
+                                    <div className="mt-3.5 space-y-2">
+                                        {scanMode === 'text' ? (
+                                            <motion.button
+                                                whileTap={TACTILE_TAP}
                                                 type="button"
-                                                onClick={() => setScanMode(m as typeof scanMode)}
-                                                className={`relative h-8 cursor-pointer rounded-full font-mono text-[10px] font-semibold transition-colors ${
-                                                    scanMode === m ? 'text-[#FAFAFA]' : 'text-[#71717A]'
-                                                }`}
+                                                disabled={analyzing || !textMeal.trim()}
+                                                onClick={captureShutter}
+                                                className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FAFAFA] text-sm font-semibold text-[#09090B] disabled:opacity-40"
                                             >
-                                                {scanMode === m && (
-                                                    <motion.span
-                                                        layoutId="fuel-scan-mode-pill"
-                                                        transition={SPRING_SNAPPY}
-                                                        className="absolute inset-0 rounded-full border border-[#3F3F46] bg-[#18181B]"
-                                                    />
-                                                )}
-                                                <span className="relative z-10">{label}</span>
-                                            </button>
-                                        ))}
+                                                <Sparkles className="h-4 w-4" />
+                                                {analyzing ? 'Analyzing...' : 'Analyze Meal'}
+                                            </motion.button>
+                                        ) : liveViewfinder ? (
+                                            <div className="flex items-center justify-between px-4 py-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => galleryInputRef.current?.click()}
+                                                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
+                                                    aria-label="Choose from gallery"
+                                                >
+                                                    <ImageIcon className="h-5 w-5" />
+                                                </button>
+
+                                                <motion.button
+                                                    whileTap={{ scale: 0.92 }}
+                                                    type="button"
+                                                    disabled={analyzing}
+                                                    onClick={captureShutter}
+                                                    aria-label="Capture photo"
+                                                    className="flex h-[68px] w-[68px] cursor-pointer items-center justify-center rounded-full border-[3px] border-[#FAFAFA] p-1.5 disabled:opacity-50"
+                                                >
+                                                    <span className="h-full w-full rounded-full bg-[#FAFAFA]" />
+                                                </motion.button>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setPreviewDataUrl(null);
+                                                        setCameraOpen(false);
+                                                        setManualOpen(true);
+                                                    }}
+                                                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
+                                                    aria-label="Manual entry"
+                                                >
+                                                    <Plus className="h-5 w-5" />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <motion.button
+                                                    whileTap={TACTILE_TAP}
+                                                    type="button"
+                                                    disabled={analyzing}
+                                                    onClick={captureShutter}
+                                                    className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FAFAFA] text-sm font-semibold text-[#09090B] disabled:opacity-50"
+                                                >
+                                                    <Camera className="h-4 w-4" strokeWidth={2.2} />
+                                                    {analyzing
+                                                        ? 'Analyzing...'
+                                                        : scanMode === 'label'
+                                                          ? 'Open Camera · Scan Label'
+                                                          : 'Open Camera'}
+                                                </motion.button>
+
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <motion.button
+                                                        whileTap={TACTILE_TAP}
+                                                        type="button"
+                                                        disabled={analyzing}
+                                                        onClick={() => galleryInputRef.current?.click()}
+                                                        className="flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#27272A] bg-[#111114] text-xs font-semibold text-[#FAFAFA] transition-colors hover:border-[#3F3F46]"
+                                                    >
+                                                        <ImageIcon className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                                                        From Gallery
+                                                    </motion.button>
+                                                    <motion.button
+                                                        whileTap={TACTILE_TAP}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setPreviewDataUrl(null);
+                                                            setCameraOpen(false);
+                                                            setManualOpen(true);
+                                                        }}
+                                                        className="flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#27272A] bg-[#111114] text-xs font-semibold text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                                                    >
+                                                        <Plus className="h-3.5 w-3.5" />
+                                                        Manual Entry
+                                                    </motion.button>
+                                                </div>
+                                            </>
+                                        )}
                                     </div>
 
-                                    {/* Optional 1-Line Context Note */}
-                                    {scanMode !== 'text' && (
-                                        <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-[#27272A] bg-[#111114] px-3.5 py-2.5">
-                                            <PenLine className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />
-                                            <input
-                                                type="text"
-                                                value={contextNote}
-                                                onChange={(e) => setContextNote(e.target.value)}
-                                                placeholder='+ Optional note: "half rice, grilled chicken, low oil"'
-                                                className="w-full bg-transparent text-xs text-[#FAFAFA] placeholder-[#71717A] focus:outline-none"
-                                            />
-                                        </div>
-                                    )}
-
-                                    {/* Shutter Deck */}
-                                    <div className="mt-3 flex items-center justify-between px-4 pt-1">
-                                        <button
-                                            onClick={() => galleryInputRef.current?.click()}
-                                            className="flex cursor-pointer flex-col items-center gap-1"
-                                        >
-                                            <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#3F3F46] bg-[#111114]">
-                                                <ImageIcon className="h-5 w-5 text-[#FAFAFA]" />
-                                            </span>
-                                            <span className="font-mono text-[9.5px] text-[#A1A1AA]">Gallery</span>
-                                        </button>
-
-                                        <motion.button
-                                            whileTap={{ scale: 0.92 }}
-                                            disabled={analyzing}
-                                            onClick={captureShutter}
-                                            aria-label="Capture food photo"
-                                            className="flex h-[74px] w-[74px] cursor-pointer items-center justify-center rounded-full border-[3px] border-[#FAFAFA] p-1.5 disabled:opacity-50"
-                                        >
-                                            <span
-                                                className={`flex h-full w-full items-center justify-center rounded-full bg-[#FAFAFA] text-[#09090B] ${
-                                                    analyzing ? 'animate-pulse' : ''
-                                                }`}
-                                            >
-                                                <Sparkles className="h-5 w-5" />
-                                            </span>
-                                        </motion.button>
-
-                                        <button
-                                            onClick={() => {
-                                                setPreviewDataUrl(null);
-                                                setCameraOpen(false);
-                                                setManualOpen(true);
-                                            }}
-                                            className="flex cursor-pointer flex-col items-center gap-1"
-                                        >
-                                            <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#3F3F46] bg-[#111114]">
-                                                <Plus className="h-5 w-5 text-[#FAFAFA]" />
-                                            </span>
-                                            <span className="font-mono text-[9.5px] text-[#A1A1AA]">Manual</span>
-                                        </button>
-                                    </div>
-
+                                    <input
+                                        ref={nativeCameraInputRef}
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        className="hidden"
+                                        onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            e.target.value = '';
+                                            if (f) handleFilePicked(f);
+                                        }}
+                                    />
                                     <input
                                         ref={galleryInputRef}
                                         type="file"
