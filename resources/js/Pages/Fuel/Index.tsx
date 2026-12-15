@@ -122,11 +122,8 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
     const [multiplier, setMultiplier] = useState(1);
 
     const [manualOpen, setManualOpen] = useState(false);
-    const [liveViewfinder, setLiveViewfinder] = useState(false);
     const [waterMl, setWaterMl] = useState(summary.water_ml);
     const [localMeals, setLocalMeals] = useState(meals);
-    const videoRef = useRef<HTMLVideoElement | null>(null);
-    const streamRef = useRef<MediaStream | null>(null);
     const galleryInputRef = useRef<HTMLInputElement | null>(null);
     const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -217,39 +214,6 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
         save_as_preset: false,
     });
 
-    // Only request live browser getUserMedia stream when user explicitly enables Live Cam
-    // (Default Native Camera mode avoids iOS Safari PWA repeated permission popups!)
-    useEffect(() => {
-        if (!cameraOpen || !liveViewfinder || scanMode === 'text' || aiResult || previewDataUrl) {
-            streamRef.current?.getTracks().forEach((t) => t.stop());
-            streamRef.current = null;
-            return;
-        }
-        let cancelled = false;
-        if (navigator.mediaDevices?.getUserMedia) {
-            navigator.mediaDevices
-                .getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
-                .then((stream) => {
-                    if (cancelled) {
-                        stream.getTracks().forEach((t) => t.stop());
-                        return;
-                    }
-                    streamRef.current = stream;
-                    if (videoRef.current) {
-                        videoRef.current.srcObject = stream;
-                    }
-                })
-                .catch(() => {
-                    setLiveViewfinder(false);
-                });
-        }
-        return () => {
-            cancelled = true;
-            streamRef.current?.getTracks().forEach((t) => t.stop());
-            streamRef.current = null;
-        };
-    }, [cameraOpen, liveViewfinder, scanMode, aiResult, previewDataUrl]);
-
     const runGeminiScan = async (imageBase64?: string) => {
         setScanError(null);
         setAnalyzing(true);
@@ -288,32 +252,8 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
             if (textMeal.trim()) await runGeminiScan();
             return;
         }
-        if (liveViewfinder && videoRef.current && videoRef.current.videoWidth > 0) {
-            try {
-                const video = videoRef.current;
-                const scale = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight));
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.round(video.videoWidth * scale);
-                canvas.height = Math.round(video.videoHeight * scale);
-                canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
-
-                setShutterFlash(true);
-                window.setTimeout(() => setShutterFlash(false), 160);
-                video.pause();
-                streamRef.current?.getTracks().forEach((t) => t.stop());
-                streamRef.current = null;
-
-                setPreviewDataUrl(dataUrl);
-                await runGeminiScan(dataUrl);
-            } catch (err) {
-                setPreviewDataUrl(null);
-                setScanError(err instanceof Error ? err.message : 'Failed to capture camera frame.');
-            }
-        } else {
-            // Native OS Camera (zero iOS PWA permission prompts + native HDR & autofocus)
-            nativeCameraInputRef.current?.click();
-        }
+        // Native OS Camera (zero iOS PWA permission prompts + native HDR & autofocus)
+        nativeCameraInputRef.current?.click();
     };
 
     const handleFilePicked = async (file: File) => {
@@ -676,21 +616,7 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                     </div>
                                 </div>
 
-                                {!aiResult && !previewDataUrl && scanMode !== 'text' ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => setLiveViewfinder((v) => !v)}
-                                        className={`h-9 shrink-0 cursor-pointer rounded-full border px-3 font-mono text-[10px] font-semibold transition-colors ${
-                                            liveViewfinder
-                                                ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
-                                                : 'border-[#27272A] bg-[#111114] text-[#A1A1AA] hover:text-[#FAFAFA]'
-                                        }`}
-                                    >
-                                        {liveViewfinder ? 'Native' : 'Live'}
-                                    </button>
-                                ) : (
-                                    <div className="w-9 shrink-0" aria-hidden="true" />
-                                )}
+                                <div className="w-9 shrink-0" aria-hidden="true" />
                             </div>
 
                             {/* Clean 4-Segment Meal Slot Selector */}
@@ -803,24 +729,6 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                                     </div>
                                                 </div>
                                             </>
-                                        ) : liveViewfinder ? (
-                                            <>
-                                                <video
-                                                    ref={videoRef}
-                                                    autoPlay
-                                                    playsInline
-                                                    muted
-                                                    className="absolute inset-0 h-full w-full object-cover"
-                                                />
-                                                <div className="relative z-10 flex flex-1 items-center justify-center">
-                                                    <svg width="210" height="210" viewBox="0 0 268 268" fill="none">
-                                                        <path d="M12 48V24C12 17.4 17.4 12 24 12H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <path d="M220 12H244C250.6 12 256 17.4 256 24V48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <path d="M12 220V244C12 250.6 17.4 256 24 256H48" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                        <path d="M256 220V244C256 250.6 250.6 256 244 256H220" stroke="#FAFAFA" strokeWidth="2.5" strokeLinecap="round" />
-                                                    </svg>
-                                                </div>
-                                            </>
                                         ) : (
                                             /* Clean Minimalist Native Camera Stage (Zero Clutter) */
                                             <div className="flex h-full flex-col justify-between">
@@ -879,41 +787,6 @@ function FuelContent({ date, dateLabel, meals, savedMeals, summary }: FuelProps)
                                                 <Sparkles className="h-4 w-4" />
                                                 {analyzing ? 'Analyzing...' : 'Analyze Meal'}
                                             </motion.button>
-                                        ) : liveViewfinder ? (
-                                            <div className="flex items-center justify-between px-4 py-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => galleryInputRef.current?.click()}
-                                                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
-                                                    aria-label="Choose from gallery"
-                                                >
-                                                    <ImageIcon className="h-5 w-5" />
-                                                </button>
-
-                                                <motion.button
-                                                    whileTap={{ scale: 0.92 }}
-                                                    type="button"
-                                                    disabled={analyzing}
-                                                    onClick={captureShutter}
-                                                    aria-label="Capture photo"
-                                                    className="flex h-[68px] w-[68px] cursor-pointer items-center justify-center rounded-full border-[3px] border-[#FAFAFA] p-1.5 disabled:opacity-50"
-                                                >
-                                                    <span className="h-full w-full rounded-full bg-[#FAFAFA]" />
-                                                </motion.button>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setPreviewDataUrl(null);
-                                                        setCameraOpen(false);
-                                                        setManualOpen(true);
-                                                    }}
-                                                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl border border-[#27272A] bg-[#111114] text-[#FAFAFA]"
-                                                    aria-label="Manual entry"
-                                                >
-                                                    <Plus className="h-5 w-5" />
-                                                </button>
-                                            </div>
                                         ) : (
                                             <>
                                                 <motion.button

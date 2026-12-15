@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Camera, Check, Download, ImagePlus, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Download, ImagePlus, Plus, StickyNote, Trash2, TrendingUp, Trophy, X } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { ExercisePickerList } from '@/components/ExercisePickerList';
+import { ExerciseProgressChart } from '@/components/ExerciseProgressChart';
 import { LogoApex } from '@/components/LogoApex';
 import { useRestTimer } from '@/contexts/RestTimerContext';
 import { getCsrfHeaders } from '@/lib/http';
@@ -50,6 +51,7 @@ interface Props {
         photos: ProofPhoto[];
     };
     previousMap: Record<string, string>;
+    exerciseNotes?: Record<string, string>;
     exerciseLibrary: ExerciseItem[];
 }
 
@@ -64,7 +66,7 @@ function formatDraftNumber(val: number): string {
     return val > 0 ? String(val) : '';
 }
 
-function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) {
+function ActiveWorkoutContent({ workout, previousMap, exerciseNotes = {}, exerciseLibrary }: Props) {
     const { props } = usePage<SharedProps>();
     const rest = useRestTimer();
     const isEditing = Boolean(workout.finished_at);
@@ -75,6 +77,16 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
     );
     const [notes, setNotes] = useState(workout.notes ?? '');
     const [sets, setSets] = useState<WorkoutSetRow[]>(workout.sets);
+    const [library, setLibrary] = useState<ExerciseItem[]>(exerciseLibrary);
+    const [exNotes, setExNotes] = useState<Record<number, string>>(() => {
+        const init: Record<number, string> = {};
+        for (const [k, v] of Object.entries(exerciseNotes || {})) {
+            init[Number(k)] = v;
+        }
+        return init;
+    });
+    const [savedNoteId, setSavedNoteId] = useState<number | null>(null);
+    const [progressExercise, setProgressExercise] = useState<ExerciseItem | null>(null);
     const [drafts, setDrafts] = useState<Record<number, { weight: string; reps: string }>>(() => {
         const init: Record<number, { weight: string; reps: string }> = {};
         for (const s of workout.sets) {
@@ -94,6 +106,7 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
     const [showAddEx, setShowAddEx] = useState(false);
     const [showFinish, setShowFinish] = useState(false);
     const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
     const [uploadingPhoto, setUploadingPhoto] = useState(false);
     const galleryInputRef = useRef<HTMLInputElement | null>(null);
     const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -271,6 +284,27 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
         }
     };
 
+    const saveExerciseNote = async (exerciseId: number, noteText: string) => {
+        try {
+            const res = await fetch(`/train/exercises/${exerciseId}/note`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    ...getCsrfHeaders(),
+                },
+                body: JSON.stringify({ note: noteText }),
+            });
+            if (res.ok) {
+                setSavedNoteId(exerciseId);
+                window.setTimeout(() => setSavedNoteId((curr) => (curr === exerciseId ? null : curr)), 1400);
+            }
+        } catch {
+            // Silent ignore on offline blur
+        }
+    };
+
     const removePhoto = async (photoId: number) => {
         setPhotos((prev) => prev.filter((p) => p.id !== photoId));
         await fetch(`/train/active/${workout.id}/photos/${photoId}`, {
@@ -301,12 +335,28 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
     };
 
     const cancelSession = () => {
+        if (cancelling) return;
+        setCancelling(true);
+        Object.values(saveTimersRef.current).forEach((t) => window.clearTimeout(t));
+        saveTimersRef.current = {};
         rest.skip();
+        router.flushAll();
+
         if (isEditing) {
-            router.delete(`/train/sessions/${workout.id}`);
+            router.delete(`/train/sessions/${workout.id}`, {
+                replace: true,
+                onFinish: () => setCancelling(false),
+            });
             return;
         }
-        router.delete(`/train/active/${workout.id}`);
+        router.post(
+            `/train/active/${workout.id}/cancel`,
+            {},
+            {
+                replace: true,
+                onFinish: () => setCancelling(false),
+            }
+        );
     };
 
     return (
@@ -413,12 +463,43 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                             variants={cardVariants}
                             className="rounded-2xl border border-[#27272A] bg-[#111114] p-3.5"
                         >
-                            <div className="mb-3">
-                                <h2 className="text-sm font-semibold text-[#FAFAFA]">{exercise.name}</h2>
-                                <p className="font-mono text-[10px] text-[#71717A] uppercase">
-                                    {exercise.primary_muscle.replace('_', ' ')} 1.0x
-                                    {best1rm > 0 ? ` · Est 1RM ${best1rm} kg` : ''}
-                                </p>
+                            <div className="mb-2.5 flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <h2 className="truncate text-sm font-semibold text-[#FAFAFA]">{exercise.name}</h2>
+                                    <p className="font-mono text-[10px] text-[#71717A] uppercase">
+                                        {exercise.primary_muscle.replace('_', ' ')} 1.0x
+                                        {best1rm > 0 ? ` · Est 1RM ${best1rm} kg` : ''}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setProgressExercise(exercise)}
+                                    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-2.5 font-mono text-[10px] font-semibold text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                                >
+                                    <TrendingUp className="h-3 w-3 text-[#22C55E]" />
+                                    1RM
+                                </button>
+                            </div>
+
+                            {/* Persistent Seat / Pin / Form Cue (auto-restored every session) */}
+                            <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#27272A]/80 bg-[#09090B] px-2.5 py-1.5 focus-within:border-[#3F3F46]">
+                                <StickyNote className="h-3 w-3 shrink-0 text-[#71717A]" />
+                                <input
+                                    type="text"
+                                    maxLength={200}
+                                    value={exNotes[exercise.id] ?? ''}
+                                    onChange={(e) =>
+                                        setExNotes((prev) => ({ ...prev, [exercise.id]: e.target.value }))
+                                    }
+                                    onBlur={(e) => saveExerciseNote(exercise.id, e.target.value)}
+                                    placeholder="Pin / seat / form cue (saved for next session)..."
+                                    className="w-full bg-transparent text-[11px] text-[#D4D4D8] placeholder-[#52525B] focus:outline-none"
+                                />
+                                {savedNoteId === exercise.id && (
+                                    <span className="shrink-0 font-mono text-[9px] font-semibold text-[#22C55E]">
+                                        Saved
+                                    </span>
+                                )}
                             </div>
 
                             {/* Table Columns */}
@@ -601,10 +682,15 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                 <motion.button
                                     whileTap={TACTILE_TAP}
                                     type="button"
+                                    disabled={cancelling}
                                     onClick={cancelSession}
-                                    className="h-12 flex-1 cursor-pointer rounded-xl bg-[#EF4444] text-xs font-semibold text-white"
+                                    className="h-12 flex-1 cursor-pointer rounded-xl bg-[#EF4444] text-xs font-semibold text-white disabled:opacity-50"
                                 >
-                                    {isEditing ? 'Delete Session' : 'Discard Session'}
+                                    {cancelling
+                                        ? 'Discarding...'
+                                        : isEditing
+                                          ? 'Delete Session'
+                                          : 'Discard Session'}
                                 </motion.button>
                             </div>
                         </motion.div>
@@ -643,9 +729,57 @@ function ActiveWorkoutContent({ workout, previousMap, exerciseLibrary }: Props) 
                                 </button>
                             </div>
                             <ExercisePickerList
-                                exercises={exerciseLibrary}
+                                exercises={library}
                                 onSelect={(id) => addSet(id)}
+                                onExerciseCreated={(created) =>
+                                    setLibrary((prev) => [
+                                        { ...created, secondary_muscles: [] },
+                                        ...prev,
+                                    ])
+                                }
                             />
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
+
+            {/* Exercise 1RM & Overload History Sheet */}
+            <AnimatePresence>
+                {progressExercise && (
+                    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={() => setProgressExercise(null)}
+                            className="fixed inset-0 bg-black/80"
+                        />
+                        <motion.div
+                            initial={{ y: '100%' }}
+                            animate={{ y: 0 }}
+                            exit={{ y: '100%' }}
+                            transition={SPRING_SHEET}
+                            className="safe-bottom relative z-10 max-h-[86dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-[26px] border-t border-[#3F3F46] bg-[#111114] p-5 sm:rounded-[26px] sm:border"
+                        >
+                            <div className="mx-auto -mt-2 h-1 w-10 rounded-full bg-[#3F3F46] sm:hidden" />
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="font-mono text-[9.5px] font-semibold tracking-widest text-[#22C55E]">
+                                        EXERCISE PROGRESSION
+                                    </div>
+                                    <h3 className="truncate text-base font-semibold text-[#FAFAFA]">
+                                        {progressExercise.name}
+                                    </h3>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setProgressExercise(null)}
+                                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#A1A1AA] hover:bg-[#18181B]"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+                            <ExerciseProgressChart exerciseId={progressExercise.id} />
                         </motion.div>
                     </div>
                 )}

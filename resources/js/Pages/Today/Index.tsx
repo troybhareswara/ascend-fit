@@ -385,7 +385,10 @@ function TodayContent({
                                 whileTap={TACTILE_TAP}
                                 type="button"
                                 aria-label="Cancel workout"
-                                onClick={() => router.delete(`/train/active/${activeWorkout.id}`)}
+                                onClick={() => {
+                                    router.flushAll();
+                                    router.post(`/train/active/${activeWorkout.id}/cancel`, {}, { preserveScroll: true });
+                                }}
                                 className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#EF4444]/40 bg-[#2A1113] text-[#FCA5A5]"
                             >
                                 <X className="h-4 w-4" />

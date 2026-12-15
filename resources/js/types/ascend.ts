@@ -11,6 +11,7 @@ export interface UserProfile {
     sex: 'male' | 'female';
     age: number;
     height_cm: number;
+    starting_weight_kg?: number | null;
     current_weight_kg: number;
     target_weight_kg: number | null;
     body_fat_pct: number | null;

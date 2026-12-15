@@ -46,6 +46,9 @@ Route::middleware('auth')->group(function () {
 
         // Tab 2: Train (Gym Tracker + Proof Photos)
         Route::get('/train', [TrainController::class, 'index'])->name('train.index');
+        Route::post('/train/exercises', [TrainController::class, 'storeCustomExercise'])->name('train.exercises.store');
+        Route::post('/train/exercises/{exercise}/note', [TrainController::class, 'saveExerciseNote'])->name('train.exercises.note');
+        Route::get('/train/exercises/{exercise}/progress', [TrainController::class, 'exerciseProgress'])->name('train.exercises.progress');
         Route::post('/train/routines', [TrainController::class, 'storeRoutine'])->name('train.routines.store');
         Route::patch('/train/routines/{routine}', [TrainController::class, 'updateRoutine'])->name('train.routines.update');
         Route::delete('/train/routines/{routine}', [TrainController::class, 'deleteRoutine'])->name('train.routines.delete');
@@ -60,6 +63,7 @@ Route::middleware('auth')->group(function () {
         Route::delete('/train/active/{workout}/photos/{photo}', [TrainController::class, 'deletePhoto'])
             ->name('train.photos.delete');
         Route::post('/train/active/{workout}/finish', [TrainController::class, 'finish'])->name('train.finish');
+        Route::post('/train/active/{workout}/cancel', [TrainController::class, 'cancel'])->name('train.cancel.post');
         Route::patch('/train/sessions/{workout}', [TrainController::class, 'updateSession'])->name('train.sessions.update');
         Route::delete('/train/sessions/{workout}', [TrainController::class, 'deleteSession'])->name('train.sessions.delete');
         Route::delete('/train/active/{workout}', [TrainController::class, 'cancel'])->name('train.cancel');

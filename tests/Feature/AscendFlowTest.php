@@ -489,9 +489,10 @@ class AscendFlowTest extends TestCase
             'logged_date' => $today,
         ])->assertRedirect();
 
-        // Profile baseline weight must remain untouched (80 kg) while daily weight logs track 78.5 kg
+        // Starting profile weight must remain untouched (80 kg) while current & latest daily log track 78.5 kg
         $user->refresh();
-        $this->assertEquals(80.0, (float) $user->profile->current_weight_kg);
+        $this->assertEquals(80.0, (float) $user->profile->starting_weight_kg);
+        $this->assertEquals(78.5, (float) $user->profile->current_weight_kg);
 
         // Today dashboard must report latest logged weight (78.5 kg), NOT oldest day's weight
         $this->actingAs($user)->get('/today')
@@ -519,5 +520,90 @@ class AscendFlowTest extends TestCase
             ->assertRedirect();
 
         $this->assertDatabaseMissing('weight_logs', ['id' => $logToDelete->id]);
+    }
+
+    public function test_custom_exercise_notes_1rm_progress_and_nutrition_adherence(): void
+    {
+        $this->seed(AscendExerciseSeeder::class);
+        $user = User::factory()->create(['onboarding_completed_at' => null]);
+
+        $this->actingAs($user)->post('/onboarding', [
+            'sex' => 'male',
+            'age' => 24,
+            'height_cm' => 176,
+            'current_weight_kg' => 76,
+            'target_weight_kg' => 72,
+            'activity_level' => 'moderate',
+            'weekly_gym_days' => 4,
+            'goal_mode' => 'cut',
+        ])->assertRedirect('/today');
+
+        // 1. Create custom machine exercise
+        $exResp = $this->actingAs($user)->postJson('/train/exercises', [
+            'name' => 'Plate-Loaded Iso Chest Press',
+            'equipment' => 'machine',
+            'primary_muscle' => 'chest',
+        ])->assertCreated();
+
+        $customExId = $exResp->json('id');
+        $this->assertDatabaseHas('exercises', [
+            'id' => $customExId,
+            'user_id' => $user->id,
+            'name' => 'Plate-Loaded Iso Chest Press',
+        ]);
+
+        // 2. Save persistent pin/seat note for the custom exercise
+        $this->actingAs($user)->postJson("/train/exercises/{$customExId}/note", [
+            'note' => 'Seat pin #4 · Neutral grip',
+        ])->assertOk()->assertJsonPath('note', 'Seat pin #4 · Neutral grip');
+
+        $this->assertDatabaseHas('exercise_notes', [
+            'user_id' => $user->id,
+            'exercise_id' => $customExId,
+            'note' => 'Seat pin #4 · Neutral grip',
+        ]);
+
+        // 3. Log a completed workout with working sets for the custom exercise
+        $this->actingAs($user)->post('/train/start', ['name' => 'Upper Strength'])->assertRedirect();
+        $workout = $user->workouts()->latest('id')->firstOrFail();
+
+        $setResp = $this->actingAs($user)->postJson("/train/active/{$workout->id}/sets", [
+            'exercise_id' => $customExId,
+        ])->assertOk();
+        $setId = $setResp->json('id');
+
+        $this->actingAs($user)->patchJson("/train/active/{$workout->id}/sets/{$setId}", [
+            'weight_kg' => 80,
+            'reps' => 8,
+            'completed' => true,
+        ])->assertOk();
+
+        $this->actingAs($user)->post("/train/active/{$workout->id}/finish")->assertRedirect('/train');
+
+        // 4. Verify Exercise 1RM Progress API returns computed 1RM (80 * (1 + 8/30) = 101.3)
+        $this->actingAs($user)->getJson("/train/exercises/{$customExId}/progress")
+            ->assertOk()
+            ->assertJsonPath('total_sessions', 1)
+            ->assertJsonPath('all_time_1rm', 101.3)
+            ->assertJsonPath('best_set_label', '80 kg × 8');
+
+        // 5. Log meal & verify Ascend Goals returns 7-day nutritionAdherence + trainedExercises
+        $this->actingAs($user)->post('/fuel/meals', [
+            'meal_slot' => 'lunch',
+            'title' => 'Grilled Chicken Bowl',
+            'source' => 'manual',
+            'calories' => 650,
+            'protein_g' => 55,
+            'carbs_g' => 60,
+            'fat_g' => 15,
+        ])->assertRedirect();
+
+        $this->actingAs($user)->get('/ascend?tab=goals')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('nutritionAdherence.days', 7)
+                ->where('nutritionAdherence.avg_calories', 650)
+                ->where('trainedExercises.0.id', $customExId)
+            );
     }
 }

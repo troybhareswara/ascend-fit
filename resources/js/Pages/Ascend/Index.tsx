@@ -1,8 +1,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, TrendingUp } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
+import { ExerciseProgressChart } from '@/components/ExerciseProgressChart';
 import { MuscleMapSvg, type MuscleStat } from '@/components/MuscleMapSvg';
 import { cardVariants, EASE_ASCEND, pageVariants, slideHorizontalVariants, SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
 import type { SharedProps } from '@/types/ascend';
@@ -79,6 +80,36 @@ interface Props {
     weightLogs: { id: number; logged_date: string; weight_kg: number }[];
     strengthGoals: { id: number; exercise_name: string; current_kg: number; target_kg: number }[];
     proofPhotos: { id: number; url: string; created_at: string; workout?: { name: string; total_volume_kg: number } }[];
+    nutritionAdherence?: {
+        days: {
+            date: string;
+            dow: string;
+            label: string;
+            is_today: boolean;
+            calories: number;
+            protein_g: number;
+            carbs_g: number;
+            fat_g: number;
+            hit_protein: boolean;
+            hit_calories: boolean;
+        }[];
+        target_calories: number;
+        target_protein_g: number;
+        logged_days: number;
+        avg_calories: number;
+        avg_protein_g: number;
+        protein_days_hit: number;
+        calorie_days_hit: number;
+    };
+    trainedExercises?: {
+        id: number;
+        name: string;
+        equipment: string;
+        primary_muscle: string;
+        sessions_count: number;
+        best_1rm: number;
+        last_trained: string | null;
+    }[];
 }
 
 const HEAT_LEVELS = ['#18181B', '#27272A', '#52525B', '#A1A1AA', '#FAFAFA'];
@@ -145,7 +176,17 @@ const AnnualHeatmapGrid = memo(function AnnualHeatmapGrid({
     );
 });
 
-function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs, strengthGoals, proofPhotos }: Props) {
+function AscendContent({
+    initialTab,
+    todayDate,
+    muscleMap,
+    calendar,
+    weightLogs,
+    strengthGoals,
+    proofPhotos,
+    nutritionAdherence,
+    trainedExercises = [],
+}: Props) {
     const { props } = usePage<SharedProps>();
     const [tab, setTab] = useState<'muscles' | 'calendar' | 'goals'>(initialTab || 'muscles');
     const [tabDir, setTabDir] = useState(1);
@@ -154,6 +195,10 @@ function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs,
     const [selectedWeightId, setSelectedWeightId] = useState<number | null>(null);
     const [localWeightLogs, setLocalWeightLogs] = useState(weightLogs);
     const [addingWeight, setAddingWeight] = useState(false);
+    const [adherenceMetric, setAdherenceMetric] = useState<'calories' | 'protein'>('protein');
+    const [selectedProgressExId, setSelectedProgressExId] = useState<number | null>(
+        () => trainedExercises[0]?.id ?? null
+    );
 
     useEffect(() => {
         setLocalWeightLogs(weightLogs);
@@ -269,7 +314,10 @@ function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs,
         const targetY =
             targetKg !== null && targetKg >= min && targetKg <= max ? toY(targetKg) : null;
 
-        const startKg = props.profile?.current_weight_kg ?? localWeightLogs[0].weight_kg;
+        const startKg =
+            props.profile?.starting_weight_kg ??
+            props.profile?.current_weight_kg ??
+            localWeightLogs[0].weight_kg;
         const latestLog = localWeightLogs[localWeightLogs.length - 1];
         const totalDelta = Math.round((latestLog.weight_kg - startKg) * 10) / 10;
 
@@ -323,12 +371,14 @@ function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs,
         );
     };
 
+    const startProfileWeight = props.profile?.starting_weight_kg ?? props.profile?.current_weight_kg ?? null;
+
     return (
         <motion.div variants={pageVariants} initial="initial" animate="animate" className="space-y-4 pb-6">
             {/* Header + 3-way Sub-Nav */}
-            <motion.header variants={cardVariants} className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <motion.header variants={cardVariants} className="space-y-2.5 pt-2">
                 <h1 className="text-2xl font-bold tracking-tight text-[#FAFAFA]">Ascend</h1>
-                <div className="flex items-center gap-1 rounded-xl border border-[#27272A] bg-[#111114] p-1">
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#27272A] bg-[#111114] p-1">
                     {(
                         [
                             ['muscles', 'Muscles'],
@@ -847,17 +897,14 @@ function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs,
                                 <div className="rounded-xl border border-[#27272A] bg-[#09090B] px-3 py-2">
                                     <div className="font-mono text-[8.5px] text-[#71717A]">START (PROFILE)</div>
                                     <div className="mt-0.5 font-mono text-sm font-bold text-[#D4D4D8] tabular-nums">
-                                        {props.profile?.current_weight_kg ?? '—'} kg
+                                        {startProfileWeight !== null ? `${startProfileWeight} kg` : '—'}
                                     </div>
                                 </div>
                                 <div className="rounded-xl border border-[#3F3F46] bg-[#18181B] px-3 py-2">
                                     <div className="font-mono text-[8.5px] text-[#A1A1AA]">LATEST LOG</div>
                                     <div className="mt-0.5 flex items-baseline gap-1.5 font-mono text-sm font-bold text-[#FAFAFA] tabular-nums">
                                         <span>
-                                            {weightChart?.latestLog.weight_kg ??
-                                                props.profile?.current_weight_kg ??
-                                                '—'}{' '}
-                                            kg
+                                            {weightChart ? `${weightChart.latestLog.weight_kg} kg` : '—'}
                                         </span>
                                     </div>
                                 </div>
@@ -1196,6 +1243,155 @@ function AscendContent({ initialTab, todayDate, muscleMap, calendar, weightLogs,
                                 <div className="py-5 text-center font-mono text-xs text-[#71717A]">
                                     No daily weight logs yet. Log your daily weight on Today to start tracking your
                                     trend.
+                                </div>
+                            )}
+                        </section>
+
+                        {/* 7-Day Calorie & Protein Adherence Chart */}
+                        {nutritionAdherence && (
+                            <section className="space-y-3 rounded-2xl border border-[#27272A] bg-[#111114] p-4">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <span className="font-mono text-[10px] font-semibold tracking-widest text-[#A1A1AA]">
+                                            7-DAY NUTRITION ADHERENCE
+                                        </span>
+                                        <div className="mt-0.5 font-mono text-[10.5px] text-[#71717A] tabular-nums">
+                                            Avg {nutritionAdherence.avg_calories.toLocaleString()} kcal ·{' '}
+                                            {Math.round(nutritionAdherence.avg_protein_g)}g P/day
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-1 rounded-lg border border-[#27272A] bg-[#09090B] p-0.5">
+                                        {(
+                                            [
+                                                ['protein', 'Protein'],
+                                                ['calories', 'Calories'],
+                                            ] as const
+                                        ).map(([m, lbl]) => (
+                                            <button
+                                                key={m}
+                                                type="button"
+                                                onClick={() => setAdherenceMetric(m)}
+                                                className={`h-6 cursor-pointer rounded-md px-2.5 font-mono text-[9.5px] font-semibold transition-colors ${
+                                                    adherenceMetric === m
+                                                        ? 'bg-[#FAFAFA] text-[#09090B]'
+                                                        : 'text-[#71717A] hover:text-[#D4D4D8]'
+                                                }`}
+                                            >
+                                                {lbl}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {(() => {
+                                    const isProt = adherenceMetric === 'protein';
+                                    const target = isProt
+                                        ? nutritionAdherence.target_protein_g
+                                        : nutritionAdherence.target_calories;
+                                    const maxVal = Math.max(
+                                        target * 1.15,
+                                        ...nutritionAdherence.days.map((d) => (isProt ? d.protein_g : d.calories)),
+                                        1
+                                    );
+                                    const targetLinePct = Math.min(96, Math.round((target / maxVal) * 100));
+                                    const hitCount = isProt
+                                        ? nutritionAdherence.protein_days_hit
+                                        : nutritionAdherence.calorie_days_hit;
+
+                                    return (
+                                        <div className="rounded-xl border border-[#27272A]/80 bg-[#09090B] p-3">
+                                            <div className="relative flex h-28 items-end justify-between gap-2 pt-3">
+                                                {/* Target Dashed Line */}
+                                                <div
+                                                    style={{ bottom: `${targetLinePct}%` }}
+                                                    className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-[#22C55E]/55"
+                                                >
+                                                    <span className="absolute -top-3.5 right-0 font-mono text-[8px] font-semibold text-[#22C55E] tabular-nums">
+                                                        GOAL {isProt ? `${target}g` : `${target}`}
+                                                    </span>
+                                                </div>
+
+                                                {nutritionAdherence.days.map((d) => {
+                                                    const val = isProt ? d.protein_g : d.calories;
+                                                    const hit = isProt ? d.hit_protein : d.hit_calories;
+                                                    const heightPct = val > 0 ? Math.max(8, Math.round((val / maxVal) * 100)) : 4;
+                                                    return (
+                                                        <div
+                                                            key={d.date}
+                                                            className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+                                                        >
+                                                            <div className="flex w-full flex-1 items-end justify-center">
+                                                                <motion.div
+                                                                    initial={{ height: 0 }}
+                                                                    animate={{ height: `${heightPct}%` }}
+                                                                    transition={{ duration: 0.35, ease: EASE_ASCEND }}
+                                                                    title={`${d.label}: ${isProt ? `${d.protein_g}g P` : `${d.calories} kcal`}`}
+                                                                    className={`w-full max-w-[26px] rounded-t-md ${
+                                                                        val === 0
+                                                                            ? 'bg-[#202024]'
+                                                                            : hit
+                                                                              ? 'bg-[#22C55E]'
+                                                                              : 'bg-[#FAFAFA]/80'
+                                                                    }`}
+                                                                />
+                                                            </div>
+                                                            <span
+                                                                className={`font-mono text-[9px] font-semibold ${
+                                                                    d.is_today ? 'text-[#FAFAFA]' : 'text-[#71717A]'
+                                                                }`}
+                                                            >
+                                                                {d.dow}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                            <div className="mt-2.5 flex items-center justify-between border-t border-[#27272A]/70 pt-2 font-mono text-[10px]">
+                                                <span className="text-[#A1A1AA]">
+                                                    {isProt ? 'Protein target hit' : 'Calorie target hit'}
+                                                </span>
+                                                <span className="font-semibold text-[#22C55E] tabular-nums">
+                                                    {hitCount} / 7 days
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
+                            </section>
+                        )}
+
+                        {/* Exercise Strength & Est. 1RM Progression Chart */}
+                        <section className="space-y-3 rounded-2xl border border-[#27272A] bg-[#111114] p-4">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-[#A1A1AA]">
+                                    <TrendingUp className="h-3.5 w-3.5 text-[#22C55E]" />
+                                    EXERCISE 1RM PROGRESSION
+                                </span>
+                                <span className="font-mono text-[9.5px] text-[#71717A] tabular-nums">
+                                    {trainedExercises.length} tracked
+                                </span>
+                            </div>
+
+                            {trainedExercises.length > 0 ? (
+                                <>
+                                    <select
+                                        value={selectedProgressExId ?? trainedExercises[0].id}
+                                        onChange={(e) => setSelectedProgressExId(Number(e.target.value))}
+                                        className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 text-xs font-medium text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none"
+                                    >
+                                        {trainedExercises.map((ex) => (
+                                            <option key={ex.id} value={ex.id}>
+                                                {ex.name} · PR {ex.best_1rm} kg ({ex.sessions_count} sessions)
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ExerciseProgressChart
+                                        exerciseId={selectedProgressExId ?? trainedExercises[0].id}
+                                    />
+                                </>
+                            ) : (
+                                <div className="rounded-xl border border-dashed border-[#27272A] bg-[#09090B] px-4 py-5 text-center font-mono text-xs text-[#71717A]">
+                                    Finish a workout with completed sets to see per-exercise Est. 1RM charts here.
                                 </div>
                             )}
                         </section>

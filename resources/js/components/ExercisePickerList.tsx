@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Search, X } from 'lucide-react';
+import { Check, Plus, Search, X } from 'lucide-react';
+import { getCsrfHeaders, parseJsonSafe } from '@/lib/http';
 import { SPRING_SNAPPY, TACTILE_TAP } from '@/lib/motion';
 
 export interface ExerciseLibraryItem {
@@ -14,8 +15,35 @@ interface ExercisePickerListProps {
     exercises: ExerciseLibraryItem[];
     selectedIds?: number[];
     onSelect: (exerciseId: number) => void;
+    onExerciseCreated?: (exercise: ExerciseLibraryItem) => void;
     multiSelect?: boolean;
 }
+
+const MUSCLE_OPTIONS = [
+    ['chest', 'Chest'],
+    ['lats', 'Lats'],
+    ['upper_back', 'Upper Back'],
+    ['lower_back', 'Lower Back'],
+    ['front_delts', 'Front Delts'],
+    ['side_delts', 'Side Delts'],
+    ['rear_delts', 'Rear Delts'],
+    ['biceps', 'Biceps'],
+    ['triceps', 'Triceps'],
+    ['forearms', 'Forearms'],
+    ['quads', 'Quads'],
+    ['hamstrings', 'Hamstrings'],
+    ['glutes', 'Glutes'],
+    ['calves', 'Calves'],
+    ['abs', 'Abs / Core'],
+] as const;
+
+const EQUIPMENT_OPTIONS = [
+    ['machine', 'Machine'],
+    ['cable', 'Cable'],
+    ['barbell', 'Barbell'],
+    ['dumbbell', 'Dumbbell'],
+    ['bodyweight', 'Bodyweight'],
+] as const;
 
 const MUSCLE_GROUP_ORDER = [
     { id: 'chest', label: 'Chest', muscles: ['chest'] },
@@ -43,16 +71,69 @@ export function ExercisePickerList({
     exercises,
     selectedIds = [],
     onSelect,
+    onExerciseCreated,
     multiSelect = false,
 }: ExercisePickerListProps) {
     const [search, setSearch] = useState('');
     const [groupFilter, setGroupFilter] = useState<string>('all');
     const [equipmentFilter, setEquipmentFilter] = useState<EquipmentFilter>('all');
+    const [localCreated, setLocalCreated] = useState<ExerciseLibraryItem[]>([]);
+    const [creating, setCreating] = useState(false);
+    const [customName, setCustomName] = useState('');
+    const [customEquipment, setCustomEquipment] = useState<string>('machine');
+    const [customMuscle, setCustomMuscle] = useState<string>('chest');
+    const [savingCustom, setSavingCustom] = useState(false);
+    const [customError, setCustomError] = useState<string | null>(null);
+
+    const mergedExercises = useMemo(() => {
+        const seen = new Set(exercises.map((e) => e.id));
+        const extra = localCreated.filter((e) => !seen.has(e.id));
+        return [...extra, ...exercises];
+    }, [exercises, localCreated]);
+
+    const handleCreateCustom = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = customName.trim();
+        if (trimmed.length < 2 || savingCustom) return;
+
+        setSavingCustom(true);
+        setCustomError(null);
+        try {
+            const res = await fetch('/train/exercises', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    ...getCsrfHeaders(),
+                },
+                body: JSON.stringify({
+                    name: trimmed,
+                    equipment: customEquipment,
+                    primary_muscle: customMuscle,
+                }),
+            });
+            const json = await parseJsonSafe(res);
+            if (!res.ok) {
+                throw new Error(String(json.message || 'Could not create exercise.'));
+            }
+            const created = json as unknown as ExerciseLibraryItem;
+            setLocalCreated((prev) => [created, ...prev]);
+            onExerciseCreated?.(created);
+            onSelect(created.id);
+            setCustomName('');
+            setCreating(false);
+        } catch (err) {
+            setCustomError(err instanceof Error ? err.message : 'Failed to create exercise.');
+        } finally {
+            setSavingCustom(false);
+        }
+    };
 
     const grouped = useMemo(() => {
         const q = search.trim().toLowerCase();
 
-        const filtered = exercises.filter((ex) => {
+        const filtered = mergedExercises.filter((ex) => {
             const eq = (ex.equipment ?? '').toLowerCase();
             if (equipmentFilter === 'machine' && eq !== 'machine') return false;
             if (equipmentFilter === 'cable' && eq !== 'cable') return false;
@@ -92,13 +173,13 @@ export function ExercisePickerList({
         }
 
         return sections;
-    }, [exercises, search, groupFilter, equipmentFilter]);
+    }, [mergedExercises, search, groupFilter, equipmentFilter]);
 
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* Row 1: Full-width Search Bar */}
-            <div className="mb-2 shrink-0">
-                <div className="flex h-10 w-full items-center gap-2 rounded-xl border border-[#27272A] bg-[#09090B] px-3 focus-within:border-[#FAFAFA]">
+            {/* Row 1: Search Bar + Custom Exercise Trigger */}
+            <div className="mb-2 flex shrink-0 items-center gap-1.5">
+                <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-[#27272A] bg-[#09090B] px-3 focus-within:border-[#FAFAFA]">
                     <Search className="h-3.5 w-3.5 shrink-0 text-[#71717A]" />
                     <input
                         type="text"
@@ -118,7 +199,85 @@ export function ExercisePickerList({
                         </button>
                     )}
                 </div>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setCustomName(search.trim());
+                        setCreating((v) => !v);
+                    }}
+                    className={`flex h-10 shrink-0 cursor-pointer items-center gap-1 rounded-xl border px-3 font-mono text-[10.5px] font-semibold transition-colors ${
+                        creating
+                            ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
+                            : 'border-[#3F3F46] bg-[#18181B] text-[#FAFAFA] hover:border-[#FAFAFA]'
+                    }`}
+                >
+                    <Plus className="h-3.5 w-3.5" />
+                    Custom
+                </button>
             </div>
+
+            {/* Inline Custom Exercise Creator */}
+            {creating && (
+                <form
+                    onSubmit={handleCreateCustom}
+                    className="mb-2.5 shrink-0 space-y-2 rounded-xl border border-[#3F3F46] bg-[#09090B] p-3"
+                >
+                    <div className="font-mono text-[9.5px] font-semibold tracking-widest text-[#A1A1AA]">
+                        CREATE CUSTOM EXERCISE
+                    </div>
+                    <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={90}
+                        value={customName}
+                        onChange={(e) => setCustomName(e.target.value)}
+                        placeholder="Exercise name (e.g. Plate-Loaded Iso Press)"
+                        className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] px-3 text-xs text-[#FAFAFA] placeholder-[#52525B] focus:border-[#FAFAFA] focus:outline-none"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                        <select
+                            value={customMuscle}
+                            onChange={(e) => setCustomMuscle(e.target.value)}
+                            className="h-9 rounded-lg border border-[#27272A] bg-[#111114] px-2.5 font-mono text-[11px] text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none"
+                        >
+                            {MUSCLE_OPTIONS.map(([val, lbl]) => (
+                                <option key={val} value={val}>
+                                    {lbl}
+                                </option>
+                            ))}
+                        </select>
+                        <select
+                            value={customEquipment}
+                            onChange={(e) => setCustomEquipment(e.target.value)}
+                            className="h-9 rounded-lg border border-[#27272A] bg-[#111114] px-2.5 font-mono text-[11px] text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none"
+                        >
+                            {EQUIPMENT_OPTIONS.map(([val, lbl]) => (
+                                <option key={val} value={val}>
+                                    {lbl}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    {customError && <div className="text-[11px] text-[#FCA5A5]">{customError}</div>}
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setCreating(false)}
+                            className="h-9 flex-1 cursor-pointer rounded-lg border border-[#27272A] text-xs text-[#A1A1AA]"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={savingCustom || customName.trim().length < 2}
+                            className="h-9 flex-1 cursor-pointer rounded-lg bg-[#FAFAFA] text-xs font-semibold text-[#09090B] disabled:opacity-40"
+                        >
+                            {savingCustom ? 'Saving...' : 'Add & Select'}
+                        </button>
+                    </div>
+                </form>
+            )}
 
             {/* Row 2: Clean 4-Column Equipment Segmented Control with spring pill */}
             <div className="mb-2 grid shrink-0 grid-cols-4 gap-1 rounded-xl border border-[#27272A] bg-[#09090B] p-1">

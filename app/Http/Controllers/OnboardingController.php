@@ -59,6 +59,7 @@ class OnboardingController extends Controller
                 'sex' => $data['sex'],
                 'age' => $data['age'],
                 'height_cm' => $data['height_cm'],
+                'starting_weight_kg' => $data['current_weight_kg'],
                 'current_weight_kg' => $data['current_weight_kg'],
                 'target_weight_kg' => $data['target_weight_kg'] ?? $data['current_weight_kg'],
                 'body_fat_pct' => $data['body_fat_pct'] ?? null,
@@ -78,7 +79,6 @@ class OnboardingController extends Controller
             ]
         );
 
-        // Seed initial Day-1 baseline weight log only if user has no daily weight logs yet
         if ($user->weightLogs()->doesntExist()) {
             WeightLog::create([
                 'user_id' => $user->id,

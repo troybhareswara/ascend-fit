@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class UserProfile extends Model
 {
     protected $fillable = [
-        'user_id', 'sex', 'age', 'height_cm', 'current_weight_kg', 'target_weight_kg',
+        'user_id', 'sex', 'age', 'height_cm', 'starting_weight_kg', 'current_weight_kg', 'target_weight_kg',
         'body_fat_pct', 'activity_level', 'weekly_gym_days', 'gym_days', 'gym_schedule', 'goal_mode', 'weekly_rate_kg',
         'bmr', 'tdee', 'target_calories', 'target_protein_g', 'target_carbs_g',
         'target_fat_g', 'target_water_ml', 'muscle_volume_targets',
@@ -18,6 +18,7 @@ class UserProfile extends Model
     {
         return [
             'height_cm' => 'float',
+            'starting_weight_kg' => 'float',
             'current_weight_kg' => 'float',
             'target_weight_kg' => 'float',
             'body_fat_pct' => 'float',

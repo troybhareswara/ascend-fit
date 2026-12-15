@@ -518,6 +518,152 @@ class AnalyticsService
         ];
     }
 
+    /**
+     * Last N days Calorie & Protein Adherence (MacroFactor-style) for Ascend Goals & Weekly Recap.
+     */
+    public function getNutritionAdherence(User $user, int $days = 7): array
+    {
+        $ver = self::userCacheVersion($user->id);
+        $today = Carbon::today();
+        $cacheKey = "ascend:nutr:{$user->id}:v{$ver}:{$days}:".$today->toDateString();
+
+        return Cache::remember($cacheKey, 120, function () use ($user, $days, $today) {
+            $start = $today->copy()->subDays($days - 1);
+            $profile = $user->profile;
+            $targetKcal = (int) ($profile?->target_calories ?? 2100);
+            $targetProtein = (int) ($profile?->target_protein_g ?? 175);
+            $goalMode = $profile?->goal_mode ?? 'cut';
+
+            $rows = $user->mealLogs()
+                ->selectRaw('logged_date, SUM(calories) as kcal, SUM(protein_g) as protein, SUM(carbs_g) as carbs, SUM(fat_g) as fat')
+                ->whereDate('logged_date', '>=', $start->toDateString())
+                ->whereDate('logged_date', '<=', $today->toDateString())
+                ->groupBy('logged_date')
+                ->get()
+                ->keyBy(fn ($r) => Carbon::parse($r->logged_date)->toDateString());
+
+            $series = [];
+            $loggedDays = 0;
+            $sumKcal = 0;
+            $sumProtein = 0.0;
+            $proteinHits = 0;
+            $calorieHits = 0;
+
+            for ($i = 0; $i < $days; $i++) {
+                $d = $start->copy()->addDays($i);
+                $key = $d->toDateString();
+                $row = $rows->get($key);
+                $kcal = (int) ($row->kcal ?? 0);
+                $protein = round((float) ($row->protein ?? 0), 1);
+
+                $hitProtein = $targetProtein > 0 && $protein >= ($targetProtein * 0.9);
+                $hitCalories = false;
+                if ($kcal > 0 && $targetKcal > 0) {
+                    $hitCalories = match ($goalMode) {
+                        'cut' => $kcal <= ($targetKcal * 1.06) && $kcal >= ($targetKcal * 0.72),
+                        'bulk' => $kcal >= ($targetKcal * 0.92) && $kcal <= ($targetKcal * 1.18),
+                        default => abs($kcal - $targetKcal) <= ($targetKcal * 0.12),
+                    };
+                }
+
+                if ($kcal > 0 || $protein > 0) {
+                    $loggedDays++;
+                    $sumKcal += $kcal;
+                    $sumProtein += $protein;
+                }
+                if ($hitProtein) {
+                    $proteinHits++;
+                }
+                if ($hitCalories) {
+                    $calorieHits++;
+                }
+
+                $series[] = [
+                    'date' => $key,
+                    'dow' => strtoupper(substr($d->format('D'), 0, 1)),
+                    'label' => $d->format('M j'),
+                    'is_today' => $d->isToday(),
+                    'calories' => $kcal,
+                    'protein_g' => $protein,
+                    'carbs_g' => round((float) ($row->carbs ?? 0), 1),
+                    'fat_g' => round((float) ($row->fat ?? 0), 1),
+                    'hit_protein' => $hitProtein,
+                    'hit_calories' => $hitCalories,
+                ];
+            }
+
+            return [
+                'days' => $series,
+                'target_calories' => $targetKcal,
+                'target_protein_g' => $targetProtein,
+                'logged_days' => $loggedDays,
+                'avg_calories' => $loggedDays > 0 ? (int) round($sumKcal / $loggedDays) : 0,
+                'avg_protein_g' => $loggedDays > 0 ? round($sumProtein / $loggedDays, 1) : 0,
+                'protein_days_hit' => $proteinHits,
+                'calorie_days_hit' => $calorieHits,
+            ];
+        });
+    }
+
+    /**
+     * List of exercises the user has completed working sets for (for 1RM Progression Chart picker).
+     */
+    public function getTrainedExercisesSummary(User $user): array
+    {
+        $ver = self::userCacheVersion($user->id);
+        $cacheKey = "ascend:trained_ex:{$user->id}:v{$ver}";
+
+        return Cache::remember($cacheKey, 120, function () use ($user) {
+            $sets = WorkoutSet::query()
+                ->with(['exercise:id,name,equipment,primary_muscle', 'workout:id,started_at'])
+                ->where('completed', true)
+                ->where('set_type', '!=', 'warmup')
+                ->whereHas('workout', fn ($q) => $q->where('user_id', $user->id)->whereNotNull('finished_at'))
+                ->get();
+
+            return $sets
+                ->groupBy('exercise_id')
+                ->map(function ($group) {
+                    $ex = $group->first()->exercise;
+                    if (! $ex) {
+                        return null;
+                    }
+                    $best1rm = 0.0;
+                    $workoutIds = [];
+                    $lastAt = null;
+                    foreach ($group as $s) {
+                        $workoutIds[$s->workout_id] = true;
+                        $e1rm = $s->estimated_1rm > 0
+                            ? (float) $s->estimated_1rm
+                            : (((float) $s->weight_kg > 0 && (int) $s->reps > 0)
+                                ? round((float) $s->weight_kg * (1 + ((int) $s->reps / 30)), 1)
+                                : 0.0);
+                        if ($e1rm > $best1rm) {
+                            $best1rm = $e1rm;
+                        }
+                        $at = $s->workout?->started_at;
+                        if ($at && (! $lastAt || $at->gt($lastAt))) {
+                            $lastAt = $at;
+                        }
+                    }
+
+                    return [
+                        'id' => $ex->id,
+                        'name' => $ex->name,
+                        'equipment' => $ex->equipment,
+                        'primary_muscle' => $ex->primary_muscle,
+                        'sessions_count' => count($workoutIds),
+                        'best_1rm' => round($best1rm, 1),
+                        'last_trained' => $lastAt?->toDateString(),
+                    ];
+                })
+                ->filter()
+                ->sortByDesc('last_trained')
+                ->values()
+                ->all();
+        });
+    }
+
     private function calculateStreaks(array $sortedDates): array
     {
         if (empty($sortedDates)) {

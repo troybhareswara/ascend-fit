@@ -28,12 +28,15 @@ class AscendController extends Controller
             'calendar' => fn () => $analytics->getCalendarData($user, $month, $year),
             'weightLogs' => fn () => $user->weightLogs()
                 ->reorder('logged_date', 'desc')
+                ->orderByDesc('id')
                 ->take(30)
                 ->get()
                 ->reverse()
                 ->values(),
             'strengthGoals' => fn () => $user->strengthGoals()->get(),
             'proofPhotos' => fn () => $user->workoutPhotos()->with('workout:id,name,started_at,total_volume_kg,pr_count')->take(24)->get(),
+            'nutritionAdherence' => fn () => $analytics->getNutritionAdherence($user, 7),
+            'trainedExercises' => fn () => $analytics->getTrainedExercisesSummary($user),
         ]);
     }
 

@@ -57,6 +57,7 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
     const [showNewRoutine, setShowNewRoutine] = useState(false);
     const [editingRoutineId, setEditingRoutineId] = useState<number | null>(null);
     const [deletingSession, setDeletingSession] = useState<WorkoutSummary | null>(null);
+    const [library, setLibrary] = useState<ExerciseItem[]>(exerciseLibrary);
 
     const routineForm = useForm({
         name: '',
@@ -151,7 +152,10 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                         <motion.button
                             whileTap={TACTILE_TAP}
                             type="button"
-                            onClick={() => router.delete(`/train/active/${activeWorkout.id}`)}
+                            onClick={() => {
+                                router.flushAll();
+                                router.post(`/train/active/${activeWorkout.id}/cancel`, {}, { preserveScroll: true });
+                            }}
                             className="flex h-13 cursor-pointer items-center justify-center rounded-2xl border border-[#EF4444]/40 bg-[#2A1113] px-4 font-mono text-xs font-semibold text-[#FCA5A5]"
                         >
                             Cancel
@@ -448,9 +452,15 @@ function TrainContent({ routines, activeWorkout, recentWorkouts, recentRuns, exe
                                 SELECT EXERCISES ({routineForm.data.exercise_ids.length} SELECTED)
                             </div>
                             <ExercisePickerList
-                                exercises={exerciseLibrary}
+                                exercises={library}
                                 selectedIds={routineForm.data.exercise_ids}
                                 onSelect={toggleEx}
+                                onExerciseCreated={(created) =>
+                                    setLibrary((prev) => [
+                                        { ...created, equipment: created.equipment || 'machine' },
+                                        ...prev,
+                                    ])
+                                }
                                 multiSelect
                             />
 

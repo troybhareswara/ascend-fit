@@ -113,11 +113,11 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
     ctx.restore();
 
     ctx.fillStyle = '#FAFAFA';
-    ctx.font = '700 34px "DM Sans", Inter, system-ui, sans-serif';
+    ctx.font = '700 34px Geist, system-ui, sans-serif';
     ctx.fillText('A S C E N D', 166, 144);
 
     ctx.fillStyle = '#A1A1AA';
-    ctx.font = '500 22px Inter, system-ui, sans-serif';
+    ctx.font = '500 22px Geist, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(
         `${opts.activityType.toUpperCase()} · ${new Date()
@@ -188,7 +188,7 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
 
     // Bottom Run Telemetry (spacious 9:16 Story footer)
     ctx.fillStyle = '#FAFAFA';
-    ctx.font = '700 72px "DM Sans", Inter, system-ui, sans-serif';
+    ctx.font = '700 72px Geist, system-ui, sans-serif';
     ctx.fillText(opts.title, 80, H - 375);
 
     const metrics = [
@@ -199,19 +199,19 @@ export async function downloadRunCardPng(opts: RunCardOptions): Promise<void> {
     metrics.forEach(([lbl, val], idx) => {
         const bx = 80 + idx * 320;
         ctx.fillStyle = '#A1A1AA';
-        ctx.font = '600 21px Inter, system-ui, sans-serif';
+        ctx.font = '600 21px Geist, system-ui, sans-serif';
         ctx.fillText(lbl, bx, H - 275);
         ctx.fillStyle = '#FAFAFA';
-        ctx.font = '700 44px "DM Sans", Inter, system-ui, sans-serif';
+        ctx.font = '700 44px Geist, system-ui, sans-serif';
         ctx.fillText(val, bx, H - 216);
     });
 
     ctx.fillStyle = '#A1A1AA';
-    ctx.font = '500 23px Inter, system-ui, sans-serif';
+    ctx.font = '500 23px Geist, system-ui, sans-serif';
     ctx.fillText(`+${opts.elevationGainM}m elev · ${opts.calories} kcal`, 80, H - 142);
 
     ctx.fillStyle = '#71717A';
-    ctx.font = '500 23px Inter, system-ui, sans-serif';
+    ctx.font = '500 23px Geist, system-ui, sans-serif';
     ctx.fillText('Ascend', 80, H - 86);
 
     const slug = opts.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');

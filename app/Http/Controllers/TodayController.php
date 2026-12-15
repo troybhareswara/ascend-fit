@@ -53,15 +53,15 @@ class TodayController extends Controller
 
         $recentWeightsDesc = $user->weightLogs()
             ->reorder('logged_date', 'desc')
+            ->orderByDesc('id')
             ->take(14)
             ->get();
         $latestWeight = $recentWeightsDesc->first();
         $todayWeight = $recentWeightsDesc->first(
             fn ($w) => Carbon::parse($w->logged_date)->toDateString() === $today
         );
-        $profileWeight = $user->profile?->current_weight_kg !== null
-            ? (float) $user->profile->current_weight_kg
-            : null;
+        $startingWeight = $user->profile?->starting_weight_kg ?? $user->profile?->current_weight_kg;
+        $profileWeight = $startingWeight !== null ? (float) $startingWeight : null;
         $currentWeight = $latestWeight ? (float) $latestWeight->weight_kg : $profileWeight;
 
         // 7-day delta: compare latest daily log against earliest log within last 7 days (or profile baseline)
@@ -151,11 +151,28 @@ class TodayController extends Controller
         $date = ! empty($data['logged_date'])
             ? Carbon::parse($data['logged_date'])->toDateString()
             : Carbon::today()->toDateString();
+        $roundedKg = round((float) $data['weight_kg'], 1);
 
-        WeightLog::updateOrCreate(
-            ['user_id' => $user->id, 'logged_date' => $date],
-            ['weight_kg' => round((float) $data['weight_kg'], 1)]
-        );
+        // Match via whereDate so SQLite 'YYYY-MM-DD' vs 'YYYY-MM-DD 00:00:00' never creates same-day duplicates
+        $existing = $user->weightLogs()->whereDate('logged_date', $date)->first();
+        if ($existing) {
+            $existing->update(['weight_kg' => $roundedKg]);
+        } else {
+            WeightLog::create([
+                'user_id' => $user->id,
+                'logged_date' => $date,
+                'weight_kg' => $roundedKg,
+            ]);
+        }
+
+        // Keep profile.current_weight_kg synced to latest daily log, NEVER modifying starting_weight_kg
+        $latestKg = $user->weightLogs()
+            ->reorder('logged_date', 'desc')
+            ->orderByDesc('id')
+            ->value('weight_kg');
+        if ($latestKg !== null) {
+            $user->profile()->update(['current_weight_kg' => (float) $latestKg]);
+        }
 
         AnalyticsService::forgetAiContextCache($user->id);
 
@@ -163,14 +180,28 @@ class TodayController extends Controller
             ? 'today'
             : Carbon::parse($date)->format('M j');
 
-        return back()->with('success', "Daily weight logged for {$dateLabel}: {$data['weight_kg']} kg.");
+        return back()->with('success', "Daily weight logged for {$dateLabel}: {$roundedKg} kg.");
     }
 
     public function deleteWeight(Request $request, WeightLog $weightLog): RedirectResponse
     {
         abort_unless($weightLog->user_id === $request->user()->id, 403);
+        $user = $request->user();
         $weightLog->delete();
-        AnalyticsService::forgetAiContextCache($request->user()->id);
+
+        $latestKg = $user->weightLogs()
+            ->reorder('logged_date', 'desc')
+            ->orderByDesc('id')
+            ->value('weight_kg');
+        $profile = $user->profile()->first();
+        if ($profile) {
+            $fallback = $profile->starting_weight_kg ?? $profile->current_weight_kg;
+            $profile->update([
+                'current_weight_kg' => $latestKg !== null ? (float) $latestKg : $fallback,
+            ]);
+        }
+
+        AnalyticsService::forgetAiContextCache($user->id);
 
         return back()->with('success', 'Weight log entry deleted.');
     }

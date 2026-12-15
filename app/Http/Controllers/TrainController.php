@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Exercise;
+use App\Models\ExerciseNote;
 use App\Models\Routine;
 use App\Models\RoutineExercise;
 use App\Models\Workout;
@@ -160,9 +161,14 @@ class TrainController extends Controller
         return redirect()->route('train.active', $workout);
     }
 
-    public function active(Request $request, Workout $workout): Response
+    public function active(Request $request, int $workout): Response|RedirectResponse
     {
-        abort_unless($workout->user_id === $request->user()->id, 403);
+        $workoutModel = Workout::find($workout);
+        if (! $workoutModel) {
+            return redirect()->route('train.index');
+        }
+        abort_unless($workoutModel->user_id === $request->user()->id, 403);
+        $workout = $workoutModel;
 
         $workout->load(['sets.exercise', 'photos']);
 
@@ -190,10 +196,128 @@ class TrainController extends Controller
         return Inertia::render('Train/Active', [
             'workout' => $workout,
             'previousMap' => $previousMap,
+            'exerciseNotes' => ExerciseNote::where('user_id', $request->user()->id)
+                ->pluck('note', 'exercise_id')
+                ->all(),
             'exerciseLibrary' => Exercise::whereNull('user_id')
                 ->orWhere('user_id', $request->user()->id)
                 ->orderBy('name')
                 ->get(),
+        ]);
+    }
+
+    public function storeCustomExercise(Request $request): JsonResponse
+    {
+        $validMuscles = array_keys(AnalyticsService::MUSCLE_LABELS);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:90'],
+            'equipment' => ['required', 'in:machine,cable,barbell,dumbbell,bodyweight'],
+            'primary_muscle' => ['required', 'in:'.implode(',', $validMuscles)],
+            'secondary_muscles' => ['nullable', 'array', 'max:4'],
+            'secondary_muscles.*' => ['string', 'in:'.implode(',', $validMuscles)],
+        ]);
+
+        $exercise = Exercise::create([
+            'user_id' => $request->user()->id,
+            'name' => trim($data['name']),
+            'equipment' => $data['equipment'],
+            'primary_muscle' => $data['primary_muscle'],
+            'secondary_muscles' => $data['secondary_muscles'] ?? [],
+        ]);
+
+        return response()->json($exercise, 201);
+    }
+
+    public function saveExerciseNote(Request $request, Exercise $exercise): JsonResponse
+    {
+        $data = $request->validate([
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $clean = trim((string) ($data['note'] ?? ''));
+        if ($clean === '') {
+            ExerciseNote::where('user_id', $request->user()->id)
+                ->where('exercise_id', $exercise->id)
+                ->delete();
+
+            return response()->json(['exercise_id' => $exercise->id, 'note' => '']);
+        }
+
+        ExerciseNote::updateOrCreate(
+            ['user_id' => $request->user()->id, 'exercise_id' => $exercise->id],
+            ['note' => $clean]
+        );
+
+        return response()->json(['exercise_id' => $exercise->id, 'note' => $clean]);
+    }
+
+    public function exerciseProgress(Request $request, Exercise $exercise): JsonResponse
+    {
+        $sets = WorkoutSet::query()
+            ->with('workout:id,name,started_at,finished_at')
+            ->where('exercise_id', $exercise->id)
+            ->where('completed', true)
+            ->where('set_type', '!=', 'warmup')
+            ->whereHas('workout', fn ($q) => $q
+                ->where('user_id', $request->user()->id)
+                ->whereNotNull('finished_at'))
+            ->get();
+
+        $byWorkout = $sets
+            ->groupBy('workout_id')
+            ->map(function ($wSets) {
+                $workout = $wSets->first()->workout;
+                $best1rm = 0.0;
+                $bestWeight = 0.0;
+                $bestReps = 0;
+                $volume = 0.0;
+
+                foreach ($wSets as $s) {
+                    $w = (float) $s->weight_kg;
+                    $r = (int) $s->reps;
+                    $e1rm = $s->estimated_1rm > 0
+                        ? (float) $s->estimated_1rm
+                        : (($w > 0 && $r > 0) ? round($w * (1 + ($r / 30)), 1) : 0.0);
+                    $volume += $w * $r;
+                    if ($e1rm > $best1rm || ($e1rm === $best1rm && $w > $bestWeight)) {
+                        $best1rm = $e1rm;
+                        $bestWeight = $w;
+                        $bestReps = $r;
+                    }
+                }
+
+                return [
+                    'workout_id' => $workout->id,
+                    'workout_name' => $workout->name,
+                    'date' => $workout->started_at->toDateString(),
+                    'best_weight_kg' => round($bestWeight, 1),
+                    'best_reps' => $bestReps,
+                    'best_1rm' => round($best1rm, 1),
+                    'volume_kg' => round($volume, 0),
+                    'sets_count' => $wSets->count(),
+                ];
+            })
+            ->sortBy('date')
+            ->values();
+
+        $recent = $byWorkout->slice(-16)->values();
+        $topSession = $byWorkout->sortByDesc('best_1rm')->first();
+
+        return response()->json([
+            'exercise' => [
+                'id' => $exercise->id,
+                'name' => $exercise->name,
+                'equipment' => $exercise->equipment,
+                'primary_muscle' => $exercise->primary_muscle,
+            ],
+            'all_time_1rm' => $topSession ? $topSession['best_1rm'] : 0,
+            'all_time_weight_kg' => $byWorkout->max('best_weight_kg') ?? 0,
+            'best_set_label' => $topSession && $topSession['best_weight_kg'] > 0
+                ? "{$topSession['best_weight_kg']} kg × {$topSession['best_reps']}"
+                : null,
+            'total_sessions' => $byWorkout->count(),
+            'sessions' => $recent->all(),
         ]);
     }
 
@@ -380,31 +504,45 @@ class TrainController extends Controller
         );
     }
 
-    public function deleteSession(Request $request, Workout $workout): RedirectResponse
+    public function deleteSession(Request $request, int $workout): RedirectResponse
     {
-        abort_unless($workout->user_id === $request->user()->id, 403);
+        $workoutModel = Workout::find($workout);
+        if (! $workoutModel) {
+            AnalyticsService::forgetAiContextCache($request->user()->id);
 
-        foreach ($workout->photos as $photo) {
+            return redirect()->route('train.index')->with('success', 'Session deleted.');
+        }
+
+        abort_unless($workoutModel->user_id === $request->user()->id, 403);
+
+        foreach ($workoutModel->photos as $photo) {
             Storage::disk('public')->delete($photo->path);
         }
 
-        $name = $workout->name;
-        $workout->delete();
+        $name = $workoutModel->name;
+        $workoutModel->delete();
         AnalyticsService::forgetAiContextCache($request->user()->id);
 
         return redirect()->route('train.index')->with('success', "Session \"{$name}\" deleted.");
     }
 
-    public function cancel(Request $request, Workout $workout): RedirectResponse
+    public function cancel(Request $request, int $workout): RedirectResponse
     {
-        abort_unless($workout->user_id === $request->user()->id, 403);
+        $workoutModel = Workout::find($workout);
+        if (! $workoutModel) {
+            AnalyticsService::forgetAiContextCache($request->user()->id);
 
-        foreach ($workout->photos as $photo) {
+            return redirect()->route('train.index')->with('success', 'Workout discarded.');
+        }
+
+        abort_unless($workoutModel->user_id === $request->user()->id, 403);
+
+        foreach ($workoutModel->photos as $photo) {
             Storage::disk('public')->delete($photo->path);
         }
 
-        $name = $workout->name;
-        $workout->delete();
+        $name = $workoutModel->name;
+        $workoutModel->delete();
         AnalyticsService::forgetAiContextCache($request->user()->id);
 
         return redirect()->route('train.index')->with('success', "Workout \"{$name}\" discarded.");
