@@ -192,7 +192,13 @@ export default function SignIn() {
                     )}
 
                     <p className="pt-2 text-center font-mono text-[10px] text-[#71717A]">
-                        ascend.bhareswara.site · Personal & Friends PWA
+                        ascend.bhareswara.site ·{' '}
+                        <a
+                            href="/privacy"
+                            className="underline decoration-[#3F3F46] underline-offset-2 transition-colors hover:text-[#FAFAFA]"
+                        >
+                            Privacy Policy
+                        </a>
                     </p>
                 </motion.div>
             </div>

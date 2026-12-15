@@ -12,6 +12,7 @@ use App\Http\Controllers\TrainController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [AuthController::class, 'home'])->name('home');
+Route::view('/privacy', 'privacy')->name('privacy');
 
 // Guest Auth Routes
 Route::middleware('guest')->group(function () {

@@ -606,4 +606,13 @@ class AscendFlowTest extends TestCase
                 ->where('trainedExercises.0.id', $customExId)
             );
     }
+
+    public function test_public_privacy_policy_page_is_accessible(): void
+    {
+        $this->get('/privacy')
+            ->assertOk()
+            ->assertSee('Privacy Policy')
+            ->assertSee('Google OAuth 2.0')
+            ->assertSee('ascend.bhareswara.site');
+    }
 }
