@@ -304,19 +304,19 @@ class AdminController extends Controller
             }
 
             $targetInt = UserIntegration::firstOrCreate(['user_id' => $user->id]);
-            $visionModel = $adminInt?->gemini_vision_model ?: 'gemini-3.5-flash-lite';
-            $chatModel = $adminInt?->gemini_chat_model ?: 'gemini-3.5-flash-lite';
-            $availableModels = ! empty($data['copy_admin_gemini_key']) ? ($adminInt?->gemini_available_models ?? null) : null;
+            $visionModel = $gemini->resolveVisionModel($adminInt?->gemini_vision_model);
+            $chatModel = GeminiService::CHAT_MODEL;
+            $availableModels = GeminiService::CURATED_MODELS;
 
-            // Auto-detect models (0-token) when pasting a dedicated key
+            // Validate dedicated key (0-token) when pasting a new key
             if (empty($data['copy_admin_gemini_key'])) {
                 try {
                     $detected = $gemini->detectAccountModels($newKey);
                     $visionModel = $detected['recommended_vision'] ?? $visionModel;
                     $chatModel = $detected['recommended_chat'] ?? $chatModel;
-                    $availableModels = $detected['models'] ?? null;
+                    $availableModels = $detected['models'] ?? $availableModels;
                 } catch (\Throwable) {
-                    // Save key anyway with safe Flash-Lite defaults if detection is momentarily unreachable
+                    // Save key anyway with curated defaults if detection is momentarily unreachable
                 }
             }
 

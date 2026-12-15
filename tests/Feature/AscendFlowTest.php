@@ -788,4 +788,117 @@ class AscendFlowTest extends TestCase
             ->assertRedirect();
         $this->assertDatabaseMissing('users', ['id' => $member->id]);
     }
+
+    public function test_gemini_vision_auto_fallback_chain_and_ask_ascend_routing(): void
+    {
+        $user = User::factory()->create([
+            'onboarding_completed_at' => now(),
+        ]);
+
+        UserProfile::create([
+            'user_id' => $user->id,
+            'sex' => 'male',
+            'age' => 25,
+            'height_cm' => 176,
+            'starting_weight_kg' => 78.0,
+            'current_weight_kg' => 78.0,
+            'activity_level' => 'moderate',
+            'weekly_gym_days' => 4,
+            'goal_mode' => 'cut',
+            'weekly_rate_kg' => -0.5,
+            'bmr' => 1750,
+            'tdee' => 2600,
+            'target_calories' => 2100,
+            'target_protein_g' => 175,
+            'target_carbs_g' => 200,
+            'target_fat_g' => 65,
+            'target_water_ml' => 2800,
+        ]);
+
+        UserIntegration::create([
+            'user_id' => $user->id,
+            'gemini_api_key' => 'test-fallback-key-placeholder',
+            'gemini_vision_model' => 'gemini-3.8-flash',
+            'gemini_chat_model' => 'gemini-3.1-flash-lite',
+        ]);
+
+        // Simulate 429 rate limit on 3.8 Flash and 3.6 Flash -> succeeds on 3.5 Flash Lite!
+        Http::fake([
+            'generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent*' => Http::response(
+                ['error' => ['message' => 'Quota exceeded for gemini-3.8-flash']],
+                429
+            ),
+            'generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent*' => Http::response(
+                ['error' => ['message' => 'Quota exceeded for gemini-3.6-flash']],
+                429
+            ),
+            'generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'title' => 'Grilled Chicken & Rice',
+                                'confidence' => 92,
+                                'hidden_ingredients_note' => '',
+                                'calories' => 540,
+                                'protein_g' => 48,
+                                'carbs_g' => 55,
+                                'fat_g' => 12,
+                                'nutrition_details' => [],
+                                'items' => [],
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => ['promptTokenCount' => 300, 'candidatesTokenCount' => 120, 'totalTokenCount' => 420],
+            ], 200),
+            'generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'reply' => 'Focus on hitting 175g protein.',
+                                'cards' => [],
+                                'routines' => [],
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => ['promptTokenCount' => 160, 'candidatesTokenCount' => 40, 'totalTokenCount' => 200],
+            ], 200),
+        ]);
+
+        $tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+        $this->actingAs($user)
+            ->postJson('/fuel/ai-analyze', [
+                'mode' => 'photo',
+                'image_base64' => $tinyPngBase64,
+            ])
+            ->assertOk()
+            ->assertJsonPath('result.title', 'Grilled Chicken & Rice');
+
+        // Verify fallback succeeded on gemini-3.5-flash-lite and was logged accurately
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'user_id' => $user->id,
+            'feature' => 'meal_photo',
+            'model' => 'gemini-3.5-flash-lite',
+            'total_tokens' => 420,
+            'status' => 'success',
+        ]);
+
+        // Verify Ask Ascend uses gemini-3.1-flash-lite strictly
+        $this->actingAs($user)
+            ->postJson('/ai/ask', ['question' => 'Protein target check?'])
+            ->assertOk()
+            ->assertJsonPath('model', 'gemini-3.1-flash-lite');
+
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'user_id' => $user->id,
+            'feature' => 'ask_ascend',
+            'model' => 'gemini-3.1-flash-lite',
+            'total_tokens' => 200,
+            'status' => 'success',
+        ]);
+    }
 }

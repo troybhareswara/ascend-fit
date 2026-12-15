@@ -13,18 +13,28 @@ class GeminiService
 {
     private const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
-    private const EXCLUDED_SUBSTRINGS = [
-        '-tts',
-        '-image',
-        '-audio',
-        'embedding',
-        'robotics',
-        'computer-use',
-        'aqa',
-        'bisociate',
-        'live',
-        'veo',
-        'imagen',
+    /**
+     * Ordered Vision fallback chain:
+     * 1) gemini-3.8-flash (highest photo accuracy)
+     * 2) gemini-3.6-flash (secondary accuracy fallback)
+     * 3) gemini-3.5-flash-lite (high-quota 500 RPD fallback)
+     */
+    public const VISION_MODELS = [
+        'gemini-3.8-flash',
+        'gemini-3.6-flash',
+        'gemini-3.5-flash-lite',
+    ];
+
+    /**
+     * Dedicated Chat / Ask Ascend model (500 RPD separate from Vision fallback pool).
+     */
+    public const CHAT_MODEL = 'gemini-3.1-flash-lite';
+
+    public const CURATED_MODELS = [
+        ['id' => 'gemini-3.8-flash', 'display_name' => 'Gemini 3.8 Flash (Photo Primary)'],
+        ['id' => 'gemini-3.6-flash', 'display_name' => 'Gemini 3.6 Flash (Photo Fallback 1)'],
+        ['id' => 'gemini-3.5-flash-lite', 'display_name' => 'Gemini 3.5 Flash Lite (Photo Fallback 2)'],
+        ['id' => 'gemini-3.1-flash-lite', 'display_name' => 'Gemini 3.1 Flash Lite (Ask Ascend)'],
     ];
 
     /**
@@ -43,60 +53,10 @@ class GeminiService
             throw new RuntimeException($msg);
         }
 
-        $models = collect($response->json('models', []))
-            ->filter(fn ($m) => in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true))
-            ->map(function ($m) {
-                $id = str_replace('models/', '', $m['name'] ?? '');
-
-                return [
-                    'id' => $id,
-                    'display_name' => $m['displayName'] ?? $id,
-                    'description' => $m['description'] ?? '',
-                ];
-            })
-            ->filter(function ($m) {
-                if (! str_starts_with($m['id'], 'gemini-')) {
-                    return false;
-                }
-                foreach (self::EXCLUDED_SUBSTRINGS as $bad) {
-                    if (str_contains(strtolower($m['id']), $bad)) {
-                        return false;
-                    }
-                }
-
-                return true;
-            })
-            ->values()
-            ->all();
-
-        $ids = array_column($models, 'id');
-
-        // Priority for Food Vision (verified blazing fast 0.4-2s + full nutrition JSON)
-        $visionPriority = [
-            'gemini-3.5-flash-lite',
-            'gemini-3.1-flash-lite',
-            'gemini-flash-latest',
-            'gemini-3-flash-preview',
-            'gemini-4-hydrogen',
-            'gemini-3.5-flash',
-            'gemini-2.5-flash',
-        ];
-
-        // Priority for Chat & 1-Line Insights (cheapest & fastest)
-        $chatPriority = [
-            'gemini-3.5-flash-lite',
-            'gemini-3.1-flash-lite',
-            'gemini-flash-lite-latest',
-            'gemini-2.5-flash-lite',
-        ];
-
-        $recommendedVision = $this->pickFirstAvailable($ids, $visionPriority) ?? ($ids[0] ?? 'gemini-3.5-flash-lite');
-        $recommendedChat = $this->pickFirstAvailable($ids, $chatPriority) ?? ($ids[0] ?? 'gemini-3.5-flash-lite');
-
         return [
-            'models' => $models,
-            'recommended_vision' => $recommendedVision,
-            'recommended_chat' => $recommendedChat,
+            'models' => self::CURATED_MODELS,
+            'recommended_vision' => self::VISION_MODELS[0],
+            'recommended_chat' => self::CHAT_MODEL,
         ];
     }
 
@@ -116,7 +76,7 @@ class GeminiService
             throw new RuntimeException('Gemini API key is not configured. Add your Google AI Studio key in Settings.');
         }
 
-        $model = $this->sanitizeModelId($integration->gemini_vision_model, 'gemini-3.5-flash-lite');
+        $model = $this->resolveVisionModel($integration->gemini_vision_model);
         $noteText = $contextNote ? "User context note: \"{$contextNote}\"." : 'No extra context note provided.';
         $modeDirective = $mode === 'label'
             ? 'This is a packaged food Nutrition Facts label. Read the exact values printed on the label per serving.'
@@ -182,10 +142,11 @@ PROMPT;
         ];
 
         $feature = $mode === 'label' ? 'meal_label' : 'meal_photo';
-        $response = $this->postWithFallback(
+        $fallbacks = $this->visionFallbacksFor($model);
+        [$response, $usedModel] = $this->postWithFallback(
             $apiKey,
             $model,
-            $integration->gemini_chat_model ?: 'gemini-3.5-flash-lite',
+            $fallbacks,
             $payload,
             18,
             $integration,
@@ -200,7 +161,7 @@ PROMPT;
             throw new RuntimeException('Incomplete Gemini response format. Retake the photo with clearer lighting or switch the Vision model in Settings.');
         }
 
-        return $this->normalizeFoodResult($decoded);
+        return [...$this->normalizeFoodResult($decoded), 'model_used' => $usedModel];
     }
 
     /**
@@ -213,7 +174,7 @@ PROMPT;
             throw new RuntimeException('Gemini API key is not configured in Settings.');
         }
 
-        $model = $this->sanitizeModelId($integration->gemini_chat_model, 'gemini-2.5-flash-lite');
+        $model = self::CHAT_MODEL;
         $prompt = <<<PROMPT
 Parse this meal description into complete sports nutrition JSON (numbers only, no markdown):
 Meal: "{$description}"
@@ -226,10 +187,10 @@ PROMPT;
             'generationConfig' => $this->fastGenerationConfig($model, 0.2, 1536),
         ];
 
-        $response = $this->postWithFallback(
+        [$response, $usedModel] = $this->postWithFallback(
             $apiKey,
             $model,
-            $integration->gemini_vision_model,
+            ['gemini-3.5-flash-lite'],
             $payload,
             35,
             $integration,
@@ -243,7 +204,7 @@ PROMPT;
             throw new RuntimeException('Could not parse meal text. Try being more specific (e.g. 150g grilled chicken + 150g white rice).');
         }
 
-        return $this->normalizeFoodResult($decoded);
+        return [...$this->normalizeFoodResult($decoded), 'model_used' => $usedModel];
     }
 
     /**
@@ -258,7 +219,7 @@ PROMPT;
             throw new RuntimeException('Connect your Gemini API key in Settings to enable Ask Ascend.');
         }
 
-        $model = $this->sanitizeModelId($integration->gemini_chat_model, 'gemini-2.5-flash-lite');
+        $model = self::CHAT_MODEL;
         $ctxJson = json_encode($contextSnapshot, JSON_UNESCAPED_UNICODE);
 
         $isRoutineRequest = $this->looksLikeRoutineRequest($question);
@@ -328,10 +289,10 @@ PROMPT;
             'generationConfig' => $this->fastGenerationConfig($model, 0.35, $isRoutineRequest ? 1800 : 1024),
         ];
 
-        $response = $this->postWithFallback(
+        [$response, $usedModel] = $this->postWithFallback(
             $integration->gemini_api_key,
             $model,
-            $integration->gemini_vision_model,
+            ['gemini-3.5-flash-lite'],
             $payload,
             35,
             $integration,
@@ -359,7 +320,7 @@ PROMPT;
             'reply' => $parsed['reply'] ?? $raw,
             'cards' => is_array($parsed['cards'] ?? null) ? $parsed['cards'] : [],
             'routines' => $normalizedRoutines,
-            'model' => $model,
+            'model' => $usedModel,
             'tokens_used' => $tokens,
         ];
     }
@@ -494,16 +455,22 @@ PROMPT;
      * 2) Strips thinkingConfig if rejected (400)
      * 3) Falls back cleanly to secondary fast model (gemini-3.5-flash-lite) instead of dropping the connection
      */
+    /**
+     * Post to Gemini with ordered automatic fallback on rate limits (429), errors, or timeouts.
+     *
+     * @param  string[]  $fallbackModels
+     * @return array{0: \Illuminate\Http\Client\Response, 1: string}
+     */
     private function postWithFallback(
         string $apiKey,
         string $primaryModel,
-        ?string $fallbackModel,
+        array $fallbackModels,
         array $payload,
         int $timeout,
         ?UserIntegration $integration = null,
         string $feature = 'ask_ascend',
         int $defaultTokens = 400
-    ) {
+    ): array {
         $startedAt = microtime(true);
         $lastError = null;
         $lastStatus = 0;
@@ -515,7 +482,7 @@ PROMPT;
             if ($response->successful()) {
                 $this->recordUsageSuccess($integration, $feature, $primaryModel, $response->json(), $startedAt, $defaultTokens);
 
-                return $response;
+                return [$response, $primaryModel];
             }
 
             $lastStatus = $response->status();
@@ -529,7 +496,7 @@ PROMPT;
                 if ($retryClean->successful()) {
                     $this->recordUsageSuccess($integration, $feature, $primaryModel, $retryClean->json(), $startedAt, $defaultTokens);
 
-                    return $retryClean;
+                    return [$retryClean, $primaryModel];
                 }
                 $lastStatus = $retryClean->status();
                 $payload = $cleanPayload;
@@ -540,11 +507,10 @@ PROMPT;
             $lastError = "Model {$primaryModel} timed out or unreachable.";
         }
 
-        $fallbacks = array_values(array_unique(array_filter([
-            $fallbackModel,
-            'gemini-3.5-flash-lite',
-            'gemini-3.1-flash-lite',
-        ], fn ($m) => ! empty($m) && $m !== $primaryModel)));
+        $fallbacks = array_values(array_unique(array_filter(
+            $fallbackModels,
+            fn ($m) => is_string($m) && $m !== '' && $m !== $primaryModel
+        )));
 
         foreach ($fallbacks as $fb) {
             try {
@@ -555,7 +521,7 @@ PROMPT;
                 if ($retry->successful()) {
                     $this->recordUsageSuccess($integration, $feature, $fb, $retry->json(), $startedAt, $defaultTokens);
 
-                    return $retry;
+                    return [$retry, $fb];
                 }
                 $lastStatus = $retry->status();
                 $lastError = $retry->json('error.message') ?? $lastError;
@@ -566,7 +532,7 @@ PROMPT;
 
         $this->recordUsageError($integration, $feature, $primaryModel, $lastStatus, $lastError, $startedAt);
 
-        throw new RuntimeException($lastError ?: 'Gemini API request failed. Try switching to gemini-3.5-flash-lite in Settings.');
+        throw new RuntimeException($lastError ?: 'Gemini API request failed across all fallback models.');
     }
 
     private function recordUsageSuccess(
@@ -707,38 +673,28 @@ PROMPT;
         ];
     }
 
-    private function sanitizeModelId(?string $model, string $default): string
+    public function resolveVisionModel(?string $model): string
     {
-        if (! $model) {
-            return $default;
-        }
-        foreach (self::EXCLUDED_SUBSTRINGS as $bad) {
-            if (str_contains(strtolower($model), $bad)) {
-                return $default;
-            }
+        if ($model && in_array($model, self::VISION_MODELS, true)) {
+            return $model;
         }
 
-        return $model;
+        return self::VISION_MODELS[0];
     }
 
-    private function pickFirstAvailable(array $availableIds, array $priorities): ?string
+    /**
+     * Return the remaining ordered Vision fallback models after the chosen primary model.
+     *
+     * @return string[]
+     */
+    private function visionFallbacksFor(string $primary): array
     {
-        // Pass 1: exact matches first
-        foreach ($priorities as $candidate) {
-            if (in_array($candidate, $availableIds, true)) {
-                return $candidate;
-            }
-        }
-        // Pass 2: versioned prefix matches (e.g. gemini-2.5-flash-001)
-        foreach ($priorities as $candidate) {
-            foreach ($availableIds as $id) {
-                if (str_starts_with($id, $candidate.'-')) {
-                    return $id;
-                }
-            }
+        $idx = array_search($primary, self::VISION_MODELS, true);
+        if ($idx === false) {
+            return array_slice(self::VISION_MODELS, 1);
         }
 
-        return null;
+        return array_slice(self::VISION_MODELS, $idx + 1);
     }
 
     private function trackTokenUsage(UserIntegration $integration, int $tokens): void

@@ -186,9 +186,6 @@ export function AskAscendDrawer({ open, onClose, aiContext, integrations }: AskA
                                 <h2 className="text-[17px] font-semibold tracking-tight text-[#FAFAFA]">
                                     Ask Ascend
                                 </h2>
-                                <span className="rounded-full border border-[#27272A] bg-[#18181B] px-2.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
-                                    {integrations?.gemini_chat_model || 'Flash-Lite'}
-                                </span>
                             </div>
                             <motion.button
                                 whileTap={TACTILE_TAP}

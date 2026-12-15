@@ -88,7 +88,7 @@ class FuelController extends Controller
                 $result = $gemini->analyzeFoodImage(
                     $integration,
                     $cleanB64,
-                    $data['mime_type'] ?: 'image/jpeg',
+                    ($data['mime_type'] ?? null) ?: 'image/jpeg',
                     $data['context_note'] ?? null,
                     $data['mode']
                 );
@@ -96,9 +96,9 @@ class FuelController extends Controller
 
             return response()->json([
                 'result' => $result,
-                'model_used' => $data['mode'] === 'text'
-                    ? ($integration->gemini_chat_model ?: 'gemini-3.5-flash-lite')
-                    : ($integration->gemini_vision_model ?: 'gemini-3.5-flash-lite'),
+                'model_used' => $result['model_used'] ?? ($data['mode'] === 'text'
+                    ? GeminiService::CHAT_MODEL
+                    : $gemini->resolveVisionModel($integration->gemini_vision_model)),
             ]);
         } catch (\Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 422);

@@ -27,16 +27,29 @@ const WEEKDAYS: { key: string; short: string; full: string }[] = [
     { key: '7', short: 'SUN', full: 'Sunday' },
 ];
 
+const VISION_MODEL_OPTIONS = [
+    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (Auto: 3.8 → 3.6 → 3.5 Lite)' },
+    { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash (Auto: 3.6 → 3.5 Lite)' },
+    { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (High-quota 500 RPD)' },
+] as const;
+
+const VALID_VISION_IDS = new Set<string>(VISION_MODEL_OPTIONS.map((m) => m.id));
+
 function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) {
     const { props } = usePage<SharedProps>();
     const user = props.auth.user;
     const profile = props.profile;
     const integrations = props.integrations;
 
+    const initialVision =
+        integrations?.gemini_vision_model && VALID_VISION_IDS.has(integrations.gemini_vision_model)
+            ? integrations.gemini_vision_model
+            : 'gemini-3.8-flash';
+
     const geminiForm = useForm({
         gemini_api_key: '',
-        gemini_vision_model: integrations?.gemini_vision_model ?? '',
-        gemini_chat_model: integrations?.gemini_chat_model ?? '',
+        gemini_vision_model: initialVision,
+        gemini_chat_model: 'gemini-3.1-flash-lite',
     });
 
     const scheduleForm = useForm<{ gym_schedule: Record<string, string> }>({
@@ -262,7 +275,7 @@ function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) 
                 </div>
 
                 <p className="text-xs leading-relaxed text-[#A1A1AA]">
-                    Enter your personal Google AI Studio API key (stored encrypted on the server). Ascend automatically detects active models on your account and routes tasks efficiently.
+                    Enter your Google AI Studio API key (encrypted at rest). Photo scans automatically fall back on rate limits (<span className="font-mono text-[#D4D4D8]">3.8 Flash → 3.6 Flash → 3.5 Flash Lite</span>) while Ask Ascend runs on dedicated <span className="font-mono text-[#D4D4D8]">3.1 Flash Lite</span>.
                 </p>
 
                 <div className="space-y-2">
@@ -287,22 +300,21 @@ function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) 
                     </div>
                 </div>
 
-                {/* Auto-Detected Dual-Model Slots */}
-                {(integrations?.gemini_available_models?.length ?? 0) > 0 && (
+                {/* Curated Dual-Model Routing (Only 4 Approved Models) */}
+                {integrations?.gemini_connected && (
                     <div className="grid gap-3 pt-1 sm:grid-cols-2">
                         <label className="space-y-1">
                             <span className="block font-mono text-[9.5px] text-[#A1A1AA]">
-                                FOOD VISION SLOT (MAX DETAIL)
+                                PHOTO SCAN (AUTO-FALLBACK)
                             </span>
                             <select
                                 value={geminiForm.data.gemini_vision_model}
                                 onChange={(e) => geminiForm.setData('gemini_vision_model', e.target.value)}
                                 className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 font-mono text-xs text-[#FAFAFA]"
                             >
-                                <option value="">Auto · Best Account Vision</option>
-                                {integrations!.gemini_available_models.map((m) => (
+                                {VISION_MODEL_OPTIONS.map((m) => (
                                     <option key={m.id} value={m.id}>
-                                        {m.id}
+                                        {m.label}
                                     </option>
                                 ))}
                             </select>
@@ -310,19 +322,14 @@ function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) 
 
                         <label className="space-y-1">
                             <span className="block font-mono text-[9.5px] text-[#A1A1AA]">
-                                CHAT &amp; INSIGHTS SLOT (EFFICIENT)
+                                ASK ASCEND (AI COACH)
                             </span>
                             <select
                                 value={geminiForm.data.gemini_chat_model}
                                 onChange={(e) => geminiForm.setData('gemini_chat_model', e.target.value)}
                                 className="h-10 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 font-mono text-xs text-[#FAFAFA]"
                             >
-                                <option value="">Auto · Cheapest Flash-Lite</option>
-                                {integrations!.gemini_available_models.map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                        {m.id}
-                                    </option>
-                                ))}
+                                <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Dedicated Coach)</option>
                             </select>
                         </label>
                     </div>
@@ -338,7 +345,7 @@ function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) 
                         disabled={geminiForm.processing}
                         className="h-10 cursor-pointer rounded-xl bg-[#FAFAFA] px-4 text-xs font-semibold text-[#09090B] disabled:opacity-50"
                     >
-                        {geminiForm.processing ? 'Detecting...' : 'Save & Auto-Detect Models'}
+                        {geminiForm.processing ? 'Saving...' : 'Save Gemini Settings'}
                     </motion.button>
                 </div>
             </motion.form>

@@ -42,8 +42,8 @@ class SettingsController extends Controller
     {
         $data = $request->validate([
             'gemini_api_key' => ['nullable', 'string', 'min:20', 'max:200'],
-            'gemini_vision_model' => ['nullable', 'string', 'max:100'],
-            'gemini_chat_model' => ['nullable', 'string', 'max:100'],
+            'gemini_vision_model' => ['nullable', 'in:gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite'],
+            'gemini_chat_model' => ['nullable', 'in:gemini-3.1-flash-lite'],
         ]);
 
         $integration = UserIntegration::firstOrCreate(['user_id' => $request->user()->id]);
@@ -56,16 +56,17 @@ class SettingsController extends Controller
         try {
             $detected = $gemini->detectAccountModels($apiKeyToCheck);
 
+            $visionModel = $gemini->resolveVisionModel($data['gemini_vision_model'] ?? null);
+            $chatModel = GeminiService::CHAT_MODEL;
+
             $integration->update([
                 'gemini_api_key' => $apiKeyToCheck,
                 'gemini_available_models' => $detected['models'],
-                'gemini_vision_model' => $data['gemini_vision_model'] ?: $detected['recommended_vision'],
-                'gemini_chat_model' => $data['gemini_chat_model'] ?: $detected['recommended_chat'],
+                'gemini_vision_model' => $visionModel,
+                'gemini_chat_model' => $chatModel,
             ]);
 
-            $count = count($detected['models']);
-
-            return back()->with('success', "Gemini connected! {$count} active models detected · Vision: {$integration->gemini_vision_model} · Chat: {$integration->gemini_chat_model}");
+            return back()->with('success', "Gemini synced · Photo: {$visionModel} (auto-fallback) · Ask Ascend: {$chatModel}");
         } catch (\Throwable $e) {
             return back()->with('error', 'Gemini connection failed: '.$e->getMessage());
         }
