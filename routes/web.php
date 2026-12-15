@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AscendController;
 use App\Http\Controllers\AskAscendController;
 use App\Http\Controllers\Auth\AuthController;
@@ -102,5 +103,13 @@ Route::middleware('auth')->group(function () {
             ->name('settings.gemini');
         Route::post('/settings/schedule', [SettingsController::class, 'saveSchedule'])
             ->name('settings.schedule');
+    });
+
+    // Stealth Owner Admin Dashboard (/admin — 404 for non-admins)
+    Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', [AdminController::class, 'index'])->name('index');
+        Route::patch('/users/{user}', [AdminController::class, 'updateUser'])->name('users.update');
+        Route::post('/users/{user}/suspend', [AdminController::class, 'toggleSuspend'])->name('users.suspend');
+        Route::delete('/users/{user}', [AdminController::class, 'destroyUser'])->name('users.destroy');
     });
 });

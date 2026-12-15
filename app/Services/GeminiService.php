@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AiUsageLog;
 use App\Models\Exercise;
 use App\Models\User;
 use App\Models\UserIntegration;
@@ -180,9 +181,17 @@ PROMPT;
             'generationConfig' => $this->fastGenerationConfig($model, 0.2, 2048),
         ];
 
-        $response = $this->postWithFallback($apiKey, $model, $integration->gemini_chat_model ?: 'gemini-3.5-flash-lite', $payload, 18);
-
-        $this->trackTokenUsage($integration, (int) $response->json('usageMetadata.totalTokenCount', 900));
+        $feature = $mode === 'label' ? 'meal_label' : 'meal_photo';
+        $response = $this->postWithFallback(
+            $apiKey,
+            $model,
+            $integration->gemini_chat_model ?: 'gemini-3.5-flash-lite',
+            $payload,
+            18,
+            $integration,
+            $feature,
+            900
+        );
 
         $rawText = $this->extractResponseText($response->json());
         $decoded = $this->decodeJsonObject($rawText);
@@ -217,9 +226,17 @@ PROMPT;
             'generationConfig' => $this->fastGenerationConfig($model, 0.2, 1536),
         ];
 
-        $response = $this->postWithFallback($apiKey, $model, $integration->gemini_vision_model, $payload, 35);
+        $response = $this->postWithFallback(
+            $apiKey,
+            $model,
+            $integration->gemini_vision_model,
+            $payload,
+            35,
+            $integration,
+            'meal_text',
+            450
+        );
 
-        $this->trackTokenUsage($integration, (int) $response->json('usageMetadata.totalTokenCount', 450));
         $decoded = $this->decodeJsonObject($this->extractResponseText($response->json()));
 
         if (! is_array($decoded) || ! isset($decoded['calories'])) {
@@ -311,10 +328,18 @@ PROMPT;
             'generationConfig' => $this->fastGenerationConfig($model, 0.35, $isRoutineRequest ? 1800 : 1024),
         ];
 
-        $response = $this->postWithFallback($integration->gemini_api_key, $model, $integration->gemini_vision_model, $payload, 35);
+        $response = $this->postWithFallback(
+            $integration->gemini_api_key,
+            $model,
+            $integration->gemini_vision_model,
+            $payload,
+            35,
+            $integration,
+            'ask_ascend',
+            320
+        );
 
         $tokens = (int) $response->json('usageMetadata.totalTokenCount', 320);
-        $this->trackTokenUsage($integration, $tokens);
 
         $raw = $this->extractResponseText($response->json());
         $parsed = $this->decodeJsonObject($raw);
@@ -469,17 +494,31 @@ PROMPT;
      * 2) Strips thinkingConfig if rejected (400)
      * 3) Falls back cleanly to secondary fast model (gemini-3.5-flash-lite) instead of dropping the connection
      */
-    private function postWithFallback(string $apiKey, string $primaryModel, ?string $fallbackModel, array $payload, int $timeout)
-    {
+    private function postWithFallback(
+        string $apiKey,
+        string $primaryModel,
+        ?string $fallbackModel,
+        array $payload,
+        int $timeout,
+        ?UserIntegration $integration = null,
+        string $feature = 'ask_ascend',
+        int $defaultTokens = 400
+    ) {
+        $startedAt = microtime(true);
         $lastError = null;
+        $lastStatus = 0;
 
         try {
             $response = Http::timeout($timeout)
                 ->post(self::BASE_URL."/models/{$primaryModel}:generateContent?key={$apiKey}", $payload);
 
             if ($response->successful()) {
+                $this->recordUsageSuccess($integration, $feature, $primaryModel, $response->json(), $startedAt, $defaultTokens);
+
                 return $response;
             }
+
+            $lastStatus = $response->status();
 
             // Retry same model without thinkingConfig if rejected with 400
             if ($response->status() === 400 && isset($payload['generationConfig']['thinkingConfig'])) {
@@ -488,8 +527,11 @@ PROMPT;
                 $retryClean = Http::timeout($timeout)
                     ->post(self::BASE_URL."/models/{$primaryModel}:generateContent?key={$apiKey}", $cleanPayload);
                 if ($retryClean->successful()) {
+                    $this->recordUsageSuccess($integration, $feature, $primaryModel, $retryClean->json(), $startedAt, $defaultTokens);
+
                     return $retryClean;
                 }
+                $lastStatus = $retryClean->status();
                 $payload = $cleanPayload;
             }
 
@@ -511,14 +553,91 @@ PROMPT;
                 $retry = Http::timeout(20)
                     ->post(self::BASE_URL."/models/{$fb}:generateContent?key={$apiKey}", $fbPayload);
                 if ($retry->successful()) {
+                    $this->recordUsageSuccess($integration, $feature, $fb, $retry->json(), $startedAt, $defaultTokens);
+
                     return $retry;
                 }
+                $lastStatus = $retry->status();
+                $lastError = $retry->json('error.message') ?? $lastError;
             } catch (\Throwable) {
                 continue;
             }
         }
 
+        $this->recordUsageError($integration, $feature, $primaryModel, $lastStatus, $lastError, $startedAt);
+
         throw new RuntimeException($lastError ?: 'Gemini API request failed. Try switching to gemini-3.5-flash-lite in Settings.');
+    }
+
+    private function recordUsageSuccess(
+        ?UserIntegration $integration,
+        string $feature,
+        string $model,
+        ?array $json,
+        float $startedAt,
+        int $defaultTokens
+    ): void {
+        if (! $integration) {
+            return;
+        }
+
+        $meta = $json['usageMetadata'] ?? [];
+        $promptTokens = max(0, (int) ($meta['promptTokenCount'] ?? 0));
+        $outputTokens = max(0, (int) ($meta['candidatesTokenCount'] ?? 0));
+        $totalTokens = max(0, (int) ($meta['totalTokenCount'] ?? ($promptTokens + $outputTokens ?: $defaultTokens)));
+        $latencyMs = max(1, (int) round((microtime(true) - $startedAt) * 1000));
+
+        $this->trackTokenUsage($integration, $totalTokens);
+
+        try {
+            AiUsageLog::create([
+                'user_id' => $integration->user_id,
+                'feature' => $feature,
+                'model' => substr($model, 0, 80),
+                'prompt_tokens' => $promptTokens,
+                'output_tokens' => $outputTokens,
+                'total_tokens' => $totalTokens,
+                'latency_ms' => $latencyMs,
+                'http_status' => 200,
+                'status' => 'success',
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable) {
+            // Never fail user requests due to telemetry logging
+        }
+    }
+
+    private function recordUsageError(
+        ?UserIntegration $integration,
+        string $feature,
+        string $model,
+        int $httpStatus,
+        ?string $errorMessage,
+        float $startedAt
+    ): void {
+        if (! $integration) {
+            return;
+        }
+
+        $latencyMs = max(1, (int) round((microtime(true) - $startedAt) * 1000));
+
+        try {
+            AiUsageLog::create([
+                'user_id' => $integration->user_id,
+                'feature' => $feature,
+                'model' => substr($model, 0, 80),
+                'prompt_tokens' => 0,
+                'output_tokens' => 0,
+                'total_tokens' => 0,
+                'latency_ms' => $latencyMs,
+                'http_status' => $httpStatus,
+                'status' => $httpStatus === 429 ? 'rate_limited' : 'error',
+                'error_message' => $errorMessage ? substr($errorMessage, 0, 250) : null,
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable) {
+            // Never mask the original Gemini error
+        }
     }
 
     /**

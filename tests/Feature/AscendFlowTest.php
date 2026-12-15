@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Exercise;
 use App\Models\User;
+use App\Models\UserIntegration;
+use App\Models\UserProfile;
 use Database\Seeders\AscendExerciseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -614,5 +616,147 @@ class AscendFlowTest extends TestCase
             ->assertSee('Privacy Policy')
             ->assertSee('Google OAuth 2.0')
             ->assertSee('ascend.bhareswara.site');
+    }
+
+    public function test_admin_dashboard_access_user_management_suspend_and_ai_telemetry(): void
+    {
+        config(['ascend.admin_emails' => ['troybhareswara@gmail.com']]);
+
+        $admin = User::factory()->create([
+            'name' => 'Troy Admin',
+            'email' => 'troybhareswara@gmail.com',
+            'onboarding_completed_at' => now(),
+        ]);
+
+        $member = User::factory()->create([
+            'name' => 'Friend Athlete',
+            'email' => 'friend@example.com',
+            'onboarding_completed_at' => now(),
+        ]);
+
+        UserProfile::create([
+            'user_id' => $member->id,
+            'sex' => 'male',
+            'age' => 24,
+            'height_cm' => 175,
+            'starting_weight_kg' => 75.0,
+            'current_weight_kg' => 75.0,
+            'activity_level' => 'moderate',
+            'weekly_gym_days' => 4,
+            'goal_mode' => 'cut',
+            'weekly_rate_kg' => -0.5,
+            'bmr' => 1720,
+            'tdee' => 2550,
+            'target_calories' => 2100,
+            'target_protein_g' => 170,
+            'target_carbs_g' => 200,
+            'target_fat_g' => 65,
+            'target_water_ml' => 2800,
+        ]);
+
+        UserIntegration::create([
+            'user_id' => $member->id,
+            'gemini_api_key' => 'test-gemini-key-placeholder',
+            'gemini_chat_model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        // 1. Stealth 404 for non-admin users
+        $this->actingAs($member)->get('/admin')->assertNotFound();
+
+        // 2. Simulate an Ask Ascend AI call and verify real-time AiUsageLog recording
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'reply' => 'Hit 170g protein today.',
+                                'cards' => [],
+                                'routines' => [],
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => [
+                    'promptTokenCount' => 180,
+                    'candidatesTokenCount' => 45,
+                    'totalTokenCount' => 225,
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($member)
+            ->postJson('/ai/ask', ['question' => 'How much protein today?'])
+            ->assertOk();
+
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'user_id' => $member->id,
+            'feature' => 'ask_ascend',
+            'prompt_tokens' => 180,
+            'output_tokens' => 45,
+            'total_tokens' => 225,
+            'status' => 'success',
+        ]);
+
+        // 3. Admin loads /admin with full KPI, AI telemetry & user list
+        $this->actingAs($admin)->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Index')
+                ->where('overview.total_users', 2)
+                ->where('overview.ai_requests_today', 1)
+                ->where('overview.ai_tokens_today', 225)
+                ->has('aiTelemetry.daily_7d', 7)
+                ->has('users', 2)
+                ->has('systemHealth.db_driver')
+            );
+
+        // 4. Admin edits member account + disconnects Gemini key
+        $this->actingAs($admin)
+            ->patch("/admin/users/{$member->id}", [
+                'name' => 'Friend Renamed',
+                'email' => 'friend.updated@example.com',
+                'goal_mode' => 'bulk',
+                'target_calories' => 2800,
+                'target_protein_g' => 180,
+                'weekly_gym_days' => 5,
+                'disconnect_gemini' => true,
+            ])
+            ->assertRedirect();
+
+        $member->refresh();
+        $this->assertSame('Friend Renamed', $member->name);
+        $this->assertSame('friend.updated@example.com', $member->email);
+        $this->assertSame('bulk', $member->profile->goal_mode);
+        $this->assertNull($member->integration->fresh()->gemini_api_key);
+
+        // 5. Admin suspends member -> member is immediately kicked out on next request
+        $this->actingAs($admin)
+            ->post("/admin/users/{$member->id}/suspend", ['reason' => 'Testing block'])
+            ->assertRedirect();
+
+        $this->assertTrue($member->fresh()->isSuspended());
+
+        $this->actingAs($member->fresh())
+            ->get('/today')
+            ->assertRedirect('/login');
+        $this->assertGuest();
+
+        // 6. Admin cannot suspend or delete themselves
+        $this->actingAs($admin)
+            ->post("/admin/users/{$admin->id}/suspend")
+            ->assertSessionHas('error');
+        $this->assertFalse($admin->fresh()->isSuspended());
+
+        $this->actingAs($admin)
+            ->delete("/admin/users/{$admin->id}")
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('users', ['id' => $admin->id]);
+
+        // 7. Admin permanently deletes member
+        $this->actingAs($admin)
+            ->delete("/admin/users/{$member->id}")
+            ->assertRedirect();
+        $this->assertDatabaseMissing('users', ['id' => $member->id]);
     }
 }

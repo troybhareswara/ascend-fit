@@ -60,6 +60,7 @@ class HandleInertiaRequests extends Middleware
                     'avatar' => $user->avatar,
                     'google_connected' => ! empty($user->google_id),
                     'onboarded' => ! is_null($user->onboarding_completed_at),
+                    'is_admin' => $user->isAdmin(),
                 ] : null,
             ],
             'profile' => $profile,

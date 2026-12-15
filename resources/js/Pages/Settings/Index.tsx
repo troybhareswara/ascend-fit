@@ -1,7 +1,7 @@
 import React from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { motion } from 'framer-motion';
-import { CalendarDays, CheckCircle2, ChevronDown, KeyRound, LogOut, Navigation, Sparkles, UserCog } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronDown, KeyRound, LogOut, Navigation, Shield, Sparkles, UserCog } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { cardVariants, pageVariants, TACTILE_TAP } from '@/lib/motion';
 import type { SharedProps } from '@/types/ascend';
@@ -91,6 +91,29 @@ function SettingsContent({ routines = [], weeklySchedule = {} }: SettingsProps) 
                     Logout
                 </motion.button>
             </motion.header>
+
+            {/* Owner-Only Admin Control Shortcut (hidden for all other users) */}
+            {user?.is_admin && (
+                <motion.div variants={cardVariants}>
+                    <Link
+                        href="/admin"
+                        className="flex items-center justify-between rounded-2xl border border-[#3F3F46] bg-[#18181B] p-4 transition-colors hover:border-[#FAFAFA]"
+                    >
+                        <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#27272A] bg-[#09090B]">
+                                <Shield className="h-4 w-4 text-[#22C55E]" />
+                            </div>
+                            <div>
+                                <div className="text-sm font-semibold text-[#FAFAFA]">Admin Control Panel</div>
+                                <div className="font-mono text-[10.5px] text-[#A1A1AA]">
+                                    Users · Gemini Token Telemetry · System Health
+                                </div>
+                            </div>
+                        </div>
+                        <span className="font-mono text-xs text-[#FAFAFA]">Open →</span>
+                    </Link>
+                </motion.div>
+            )}
 
             {/* Body Profile Shortcut */}
             <motion.section

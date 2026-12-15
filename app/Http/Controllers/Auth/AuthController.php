@@ -85,7 +85,14 @@ class AuthController extends Controller
             ]);
         }
 
+        if ($user && $user->isSuspended() && ! $user->isAdmin()) {
+            $reason = $user->suspended_reason ? " Reason: {$user->suspended_reason}" : '';
+
+            return redirect()->route('login')->with('error', "Your Ascend account has been suspended.{$reason}");
+        }
+
         UserIntegration::firstOrCreate(['user_id' => $user->id]);
+        $user->forceFill(['last_active_at' => now()])->save();
         Auth::login($user, remember: true);
 
         return is_null($user->onboarding_completed_at)
@@ -120,8 +127,18 @@ class AuthController extends Controller
         }
 
         if (Auth::attempt(['email' => $data['email'], 'password' => $data['password']], true)) {
-            $request->session()->regenerate();
             $user = $request->user();
+            if ($user && $user->isSuspended() && ! $user->isAdmin()) {
+                $reason = $user->suspended_reason ? " Reason: {$user->suspended_reason}" : '';
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return back()->withErrors(['email' => "Your Ascend account has been suspended.{$reason}"]);
+            }
+
+            $request->session()->regenerate();
+            $user?->forceFill(['last_active_at' => now()])->save();
 
             return is_null($user->onboarding_completed_at)
                 ? redirect()->route('onboarding.show')

@@ -5,6 +5,7 @@ export interface AuthUser {
     avatar: string | null;
     google_connected: boolean;
     onboarded: boolean;
+    is_admin?: boolean;
 }
 
 export interface UserProfile {

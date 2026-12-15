@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Middleware\EnsureOnboardingCompleted;
+use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureUserNotSuspended;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -19,12 +21,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
 
         $middleware->web(append: [
+            EnsureUserNotSuspended::class,
             HandleInertiaRequests::class,
             SecurityHeaders::class,
         ]);
 
         $middleware->alias([
             'onboarded' => EnsureOnboardingCompleted::class,
+            'admin' => EnsureUserIsAdmin::class,
         ]);
 
         $middleware->redirectGuestsTo('/login');

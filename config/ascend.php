@@ -20,4 +20,21 @@ return [
         )
     )),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Admin Dashboard Email Access
+    |--------------------------------------------------------------------------
+    |
+    | Comma-separated emails allowed to access /admin. Defaults to the owner's
+    | primary email if ASCEND_ADMIN_EMAILS is unset in .env.
+    |
+    */
+
+    'admin_emails' => array_values(array_filter(
+        array_map(
+            static fn (string $email): string => strtolower(trim($email)),
+            explode(',', (string) env('ASCEND_ADMIN_EMAILS', 'troybhareswara@gmail.com'))
+        )
+    )),
+
 ];

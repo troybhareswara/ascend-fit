@@ -19,6 +19,9 @@ class User extends Authenticatable
         'google_id',
         'avatar',
         'onboarding_completed_at',
+        'suspended_at',
+        'suspended_reason',
+        'last_active_at',
     ];
 
     protected $hidden = [
@@ -31,8 +34,22 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'onboarding_completed_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'last_active_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    public function isAdmin(): bool
+    {
+        $admins = config('ascend.admin_emails', []);
+
+        return in_array(strtolower(trim((string) $this->email)), $admins, true);
+    }
+
+    public function isSuspended(): bool
+    {
+        return ! is_null($this->suspended_at);
     }
 
     public function profile(): HasOne
@@ -93,5 +110,10 @@ class User extends Authenticatable
     public function runs(): HasMany
     {
         return $this->hasMany(Run::class)->latest('started_at');
+    }
+
+    public function aiUsageLogs(): HasMany
+    {
+        return $this->hasMany(AiUsageLog::class)->latest('created_at');
     }
 }
