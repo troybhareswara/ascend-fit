@@ -9,6 +9,7 @@ import {
     CheckCircle2,
     Database,
     HardDrive,
+    KeyRound,
     Pencil,
     RefreshCw,
     Search,
@@ -36,6 +37,7 @@ interface AdminUserRow {
     created_at: string | null;
     last_active_at: string | null;
     gemini_connected: boolean;
+    gemini_key_masked: string | null;
     gemini_vision_model: string | null;
     gemini_chat_model: string | null;
     gemini_tokens_month: number;
@@ -125,6 +127,7 @@ interface AdminProps {
         allowed_emails: string[];
         admin_emails: string[];
     };
+    adminHasGeminiKey: boolean;
 }
 
 function formatBytes(bytes: number): string {
@@ -159,7 +162,7 @@ const FEATURE_LABELS: Record<string, string> = {
     ask_ascend: 'Ask Ascend Coach',
 };
 
-function AdminContent({ overview, aiTelemetry, users, systemHealth }: AdminProps) {
+function AdminContent({ overview, aiTelemetry, users, systemHealth, adminHasGeminiKey }: AdminProps) {
     const { props } = usePage<SharedProps>();
     const [tab, setTab] = useState<'overview' | 'users' | 'system'>('overview');
     const [chartMetric, setChartMetric] = useState<'tokens' | 'requests'>('tokens');
@@ -181,6 +184,8 @@ function AdminContent({ overview, aiTelemetry, users, systemHealth }: AdminProps
         target_calories: 2100,
         target_protein_g: 175,
         weekly_gym_days: 4,
+        gemini_api_key: '',
+        copy_admin_gemini_key: false,
         disconnect_gemini: false,
     });
 
@@ -193,6 +198,8 @@ function AdminContent({ overview, aiTelemetry, users, systemHealth }: AdminProps
             target_calories: u.profile?.target_calories ?? 2100,
             target_protein_g: u.profile?.target_protein_g ?? 175,
             weekly_gym_days: u.profile?.weekly_gym_days ?? 4,
+            gemini_api_key: '',
+            copy_admin_gemini_key: false,
             disconnect_gemini: false,
         });
         editForm.clearErrors();
@@ -1005,17 +1012,83 @@ function AdminContent({ overview, aiTelemetry, users, systemHealth }: AdminProps
                                     </div>
                                 )}
 
-                                {editingUser.gemini_connected && (
-                                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#27272A] bg-[#09090B] px-3 py-2.5 text-xs text-[#D4D4D8]">
-                                        <input
-                                            type="checkbox"
-                                            checked={editForm.data.disconnect_gemini}
-                                            onChange={(e) => editForm.setData('disconnect_gemini', e.target.checked)}
-                                            className="h-4 w-4 rounded border-[#3F3F46] accent-[#EF4444]"
-                                        />
-                                        <span>Clear &amp; disconnect this user&apos;s Gemini API key</span>
-                                    </label>
-                                )}
+                                {/* Gemini API Key Assignment (BYOK / Admin Provisioning) */}
+                                <div className="space-y-2 rounded-xl border border-[#27272A] bg-[#09090B] p-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-semibold text-[#A1A1AA]">
+                                            <KeyRound className="h-3 w-3 text-[#22C55E]" />
+                                            GEMINI API KEY
+                                        </span>
+                                        <span
+                                            className={`font-mono text-[9.5px] font-semibold ${
+                                                editingUser.gemini_connected ? 'text-[#22C55E]' : 'text-[#71717A]'
+                                            }`}
+                                        >
+                                            {editingUser.gemini_connected
+                                                ? editingUser.gemini_key_masked ?? 'Connected'
+                                                : 'Not connected'}
+                                        </span>
+                                    </div>
+
+                                    <input
+                                        type="password"
+                                        autoComplete="off"
+                                        disabled={editForm.data.copy_admin_gemini_key || editForm.data.disconnect_gemini}
+                                        value={editForm.data.gemini_api_key}
+                                        onChange={(e) => editForm.setData('gemini_api_key', e.target.value)}
+                                        placeholder={
+                                            editingUser.gemini_connected
+                                                ? 'Paste new key to replace (or leave blank)'
+                                                : 'Paste Google AI Studio key (AIzaSy...)'
+                                        }
+                                        className="h-9 w-full rounded-lg border border-[#27272A] bg-[#111114] px-2.5 font-mono text-xs text-[#FAFAFA] placeholder-[#52525B] focus:border-[#FAFAFA] focus:outline-none disabled:opacity-40"
+                                    />
+                                    {editForm.errors.gemini_api_key && (
+                                        <p className="text-[11px] text-[#EF4444]">{editForm.errors.gemini_api_key}</p>
+                                    )}
+
+                                    {adminHasGeminiKey && !editingUser.is_admin && (
+                                        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#D4D4D8]">
+                                            <input
+                                                type="checkbox"
+                                                checked={editForm.data.copy_admin_gemini_key}
+                                                onChange={(e) => {
+                                                    const checked = e.target.checked;
+                                                    editForm.setData({
+                                                        ...editForm.data,
+                                                        copy_admin_gemini_key: checked,
+                                                        gemini_api_key: checked ? '' : editForm.data.gemini_api_key,
+                                                        disconnect_gemini: checked ? false : editForm.data.disconnect_gemini,
+                                                    });
+                                                }}
+                                                className="h-3.5 w-3.5 rounded border-[#3F3F46] accent-[#22C55E]"
+                                            />
+                                            <span>Copy from my Admin Gemini key (server-side)</span>
+                                        </label>
+                                    )}
+
+                                    {editingUser.gemini_connected && (
+                                        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#A1A1AA]">
+                                            <input
+                                                type="checkbox"
+                                                checked={editForm.data.disconnect_gemini}
+                                                onChange={(e) => {
+                                                    const checked = e.target.checked;
+                                                    editForm.setData({
+                                                        ...editForm.data,
+                                                        disconnect_gemini: checked,
+                                                        copy_admin_gemini_key: checked
+                                                            ? false
+                                                            : editForm.data.copy_admin_gemini_key,
+                                                        gemini_api_key: checked ? '' : editForm.data.gemini_api_key,
+                                                    });
+                                                }}
+                                                className="h-3.5 w-3.5 rounded border-[#3F3F46] accent-[#EF4444]"
+                                            />
+                                            <span>Clear &amp; disconnect this user&apos;s Gemini key</span>
+                                        </label>
+                                    )}
+                                </div>
                             </div>
 
                             <div className="flex gap-2 pt-1">

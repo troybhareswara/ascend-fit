@@ -730,6 +730,35 @@ class AscendFlowTest extends TestCase
         $this->assertSame('bulk', $member->profile->goal_mode);
         $this->assertNull($member->integration->fresh()->gemini_api_key);
 
+        // 4b. Admin assigns a dedicated Gemini API key directly to the member
+        $this->actingAs($admin)
+            ->patch("/admin/users/{$member->id}", [
+                'name' => 'Friend Renamed',
+                'email' => 'friend.updated@example.com',
+                'gemini_api_key' => 'friend-assigned-gemini-key-placeholder',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('friend-assigned-gemini-key-placeholder', $member->integration->fresh()->gemini_api_key);
+
+        // 4c. Admin copies their own Gemini API key to the member server-side
+        UserIntegration::create([
+            'user_id' => $admin->id,
+            'gemini_api_key' => 'admin-master-gemini-key-placeholder',
+            'gemini_vision_model' => 'gemini-3.5-flash-lite',
+            'gemini_chat_model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        $this->actingAs($admin)
+            ->patch("/admin/users/{$member->id}", [
+                'name' => 'Friend Renamed',
+                'email' => 'friend.updated@example.com',
+                'copy_admin_gemini_key' => true,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('admin-master-gemini-key-placeholder', $member->integration->fresh()->gemini_api_key);
+
         // 5. Admin suspends member -> member is immediately kicked out on next request
         $this->actingAs($admin)
             ->post("/admin/users/{$member->id}/suspend", ['reason' => 'Testing block'])

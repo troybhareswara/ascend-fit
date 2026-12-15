@@ -6,9 +6,11 @@ use App\Models\AiUsageLog;
 use App\Models\MealLog;
 use App\Models\Run;
 use App\Models\User;
+use App\Models\UserIntegration;
 use App\Models\Workout;
 use App\Models\WorkoutPhoto;
 use App\Services\AnalyticsService;
+use App\Services\GeminiService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,7 +22,7 @@ use Inertia\Response;
 
 class AdminController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $now = now();
         $todayStart = $now->copy()->startOfDay();
@@ -60,6 +62,8 @@ class AdminController extends Controller
             $monthStats = $aiByUser30d->get($u->id);
             $int = $u->integration;
             $prof = $u->profile;
+            $rawKey = $int?->gemini_api_key;
+            $maskedKey = $rawKey ? substr($rawKey, 0, 6).'••••'.substr($rawKey, -4) : null;
 
             return [
                 'id' => $u->id,
@@ -74,7 +78,8 @@ class AdminController extends Controller
                 'suspended_reason' => $u->suspended_reason,
                 'created_at' => $u->created_at?->toIso8601String(),
                 'last_active_at' => ($u->last_active_at ?? $u->updated_at)?->toIso8601String(),
-                'gemini_connected' => ! empty($int?->gemini_api_key),
+                'gemini_connected' => ! empty($rawKey),
+                'gemini_key_masked' => $maskedKey,
                 'gemini_vision_model' => $int?->gemini_vision_model,
                 'gemini_chat_model' => $int?->gemini_chat_model,
                 'gemini_tokens_month' => (int) ($int?->gemini_tokens_month ?? 0),
@@ -233,10 +238,11 @@ class AdminController extends Controller
             ],
             'users' => $userRows,
             'systemHealth' => $systemHealth,
+            'adminHasGeminiKey' => ! empty($request->user()?->integration?->gemini_api_key),
         ]);
     }
 
-    public function updateUser(Request $request, User $user): RedirectResponse
+    public function updateUser(Request $request, User $user, GeminiService $gemini): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'min:1', 'max:80'],
@@ -245,6 +251,8 @@ class AdminController extends Controller
             'target_calories' => ['nullable', 'integer', 'min:1000', 'max:6500'],
             'target_protein_g' => ['nullable', 'integer', 'min:40', 'max:400'],
             'weekly_gym_days' => ['nullable', 'integer', 'min:1', 'max:7'],
+            'gemini_api_key' => ['nullable', 'string', 'min:10', 'max:255'],
+            'copy_admin_gemini_key' => ['nullable', 'boolean'],
             'disconnect_gemini' => ['nullable', 'boolean'],
         ]);
 
@@ -275,14 +283,56 @@ class AdminController extends Controller
             }
         }
 
-        if (! empty($data['disconnect_gemini']) && $user->integration) {
-            $user->integration()->update([
-                'gemini_api_key' => null,
-                'gemini_available_models' => null,
+        $keyNotice = '';
+
+        if (! empty($data['disconnect_gemini'])) {
+            if ($user->integration) {
+                $user->integration()->update([
+                    'gemini_api_key' => null,
+                    'gemini_available_models' => null,
+                ]);
+                $keyNotice = ' Gemini API key cleared.';
+            }
+        } elseif (! empty($data['copy_admin_gemini_key']) || ! empty(trim((string) ($data['gemini_api_key'] ?? '')))) {
+            $adminInt = $request->user()->integration()->first();
+            $newKey = ! empty($data['copy_admin_gemini_key'])
+                ? $adminInt?->gemini_api_key
+                : trim((string) $data['gemini_api_key']);
+
+            if (empty($newKey)) {
+                return back()->with('error', 'Your admin account does not have a Gemini API key connected yet.');
+            }
+
+            $targetInt = UserIntegration::firstOrCreate(['user_id' => $user->id]);
+            $visionModel = $adminInt?->gemini_vision_model ?: 'gemini-3.5-flash-lite';
+            $chatModel = $adminInt?->gemini_chat_model ?: 'gemini-3.5-flash-lite';
+            $availableModels = ! empty($data['copy_admin_gemini_key']) ? ($adminInt?->gemini_available_models ?? null) : null;
+
+            // Auto-detect models (0-token) when pasting a dedicated key
+            if (empty($data['copy_admin_gemini_key'])) {
+                try {
+                    $detected = $gemini->detectAccountModels($newKey);
+                    $visionModel = $detected['recommended_vision'] ?? $visionModel;
+                    $chatModel = $detected['recommended_chat'] ?? $chatModel;
+                    $availableModels = $detected['models'] ?? null;
+                } catch (\Throwable) {
+                    // Save key anyway with safe Flash-Lite defaults if detection is momentarily unreachable
+                }
+            }
+
+            $targetInt->update([
+                'gemini_api_key' => $newKey,
+                'gemini_vision_model' => $visionModel,
+                'gemini_chat_model' => $chatModel,
+                'gemini_available_models' => $availableModels,
             ]);
+
+            $keyNotice = ! empty($data['copy_admin_gemini_key'])
+                ? ' Assigned admin Gemini API key.'
+                : ' Assigned new Gemini API key.';
         }
 
-        return back()->with('success', "Updated {$user->name}'s account.");
+        return back()->with('success', "Updated {$user->name}'s account.{$keyNotice}");
     }
 
     public function toggleSuspend(Request $request, User $user): RedirectResponse
